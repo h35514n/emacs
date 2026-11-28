@@ -224,6 +224,7 @@ VALUE is the value Org would otherwise display."
   (org-agenda-skip-deadline-if-done t)
   (org-agenda-skip-deadline-prewarning-if-scheduled t)
   (org-agenda-skip-scheduled-if-done t)
+  (org-agenda-skip-scheduled-repeats-after-deadline t)
   (org-agenda-span 9)
   (org-agenda-start-day "-1d")
   (org-agenda-start-on-weekday nil)
