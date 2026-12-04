@@ -15,7 +15,10 @@
 * Tickets
 ** WIP [[jira:API-1][API-1]]: Open ticket
 *** *Purpose*
+*** TODO Write-up
+*** DONE Spike
 ** DONE [[jira:API-2][API-2]]: Finished ticket
+*** TODO Leftover
 ** [[jira:API-3][API-3]]: Ticket without a state
 * Activities
 ** Meetings
@@ -50,6 +53,7 @@
     (org-mode)
     (should (equal (mapcar #'car (dm-org-clock--candidates))
                    '("API-1: Open ticket"
+                     "API-1 / Write-up"
                      "API-3: Ticket without a state"
                      "Meetings"
                      "Meetings / Standup"

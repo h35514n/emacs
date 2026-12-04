@@ -8,8 +8,10 @@
 ;; `dm-org-worklog-file'):
 ;;
 ;;   - Open tickets: level-2 headings under `* Tickets' that are not done.
-;;     Ticket body headings such as `*** Purpose' are not offered; clock on
-;;     the ticket itself.
+;;   - Ticket work items: headings below an open ticket that have a TODO
+;;     state that is not done, labelled by the ticket key and path, for
+;;     example `API-1 / Write-up'.  Ticket body headings such as
+;;     `*** Purpose' have no TODO state, so they are not offered.
 ;;   - Activities: every heading under `* Activities', labelled by its path,
 ;;     for example `Meetings / Standup'.
 ;;
@@ -68,16 +70,34 @@ Return the non-nil results in buffer order."
   "Return the heading at point as displayed, without links or keywords."
   (org-link-display-format (org-get-heading t t t t)))
 
+(defun dm-org-clock--ticket-key (label)
+  "Return the ticket key that starts LABEL, or LABEL if it has none."
+  (if (string-match "\\`[A-Z][A-Z0-9]*-[0-9]+" label)
+      (match-string 0 label)
+    label))
+
+(defun dm-org-clock--ticket-candidates ()
+  "Return open tickets and their open TODO headings as (LABEL . POS)."
+  (let (ticket)
+    (dm-org-clock--map-subtree
+     dm-org-clock-tickets-heading
+     (lambda ()
+       (cond
+        ((= (org-current-level) 2)
+         (setq ticket (unless (org-entry-is-done-p)
+                        (dm-org-clock--heading-text)))
+         (when ticket (cons ticket (point))))
+        ((and ticket (org-get-todo-state) (not (org-entry-is-done-p)))
+         (cons (string-join (cons (dm-org-clock--ticket-key ticket)
+                                  (nthcdr 2 (org-get-outline-path t)))
+                            " / ")
+               (point))))))))
+
 (defun dm-org-clock--candidates ()
   "Return the clock-in candidates of the current buffer as (LABEL . POS).
-Open tickets come first, then activities."
+Open tickets and their open TODO headings come first, then activities."
   (append
-   (dm-org-clock--map-subtree
-    dm-org-clock-tickets-heading
-    (lambda ()
-      (when (and (= (org-current-level) 2)
-                 (not (org-entry-is-done-p)))
-        (cons (dm-org-clock--heading-text) (point)))))
+   (dm-org-clock--ticket-candidates)
    (dm-org-clock--map-subtree
     dm-org-clock-activities-heading
     (lambda ()

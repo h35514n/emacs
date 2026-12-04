@@ -563,6 +563,7 @@ Activities category, chosen next, and the clock starts there." t)
 "Clock out if a clock is running, else resume the last clocked task.
 With no live clock history, choose a task with `dm-org-clock-in-select'." t)
 (register-definition-prefixes "dm-org-clock" '("dm-org-clock-"))
+
 
 ;;; End of scraped data
 
