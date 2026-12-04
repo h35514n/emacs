@@ -68,6 +68,7 @@
 (defconst dm-file-auto-save-prefix   "~/.dotfiles/state/emacs/auto-save/saves-")
 (defconst dm-file-bookmarks          "~/.dotfiles/state/emacs/bookmarks")
 (defconst dm-file-customizations     "~/.dotfiles/state/emacs/custom.el")
+(defconst dm-file-org-clock-save     "~/.dotfiles/state/emacs/org-clock-save.el")
 (defconst dm-file-project-list       "~/.dotfiles/state/emacs/project-list")
 (defconst dm-file-recentf            "~/.dotfiles/state/emacs/recentf")
 (defconst dm-file-savehist           "~/.dotfiles/state/emacs/savehist")

@@ -11,6 +11,10 @@
   "Return the absolute path to the file in `org-directory' named NAME.org."
   (expand-file-name (format "%s.org" name) org-directory))
 
+(defun dm-org-worklog-file ()
+  "Return the absolute path to WORKLOG.org, which holds all clocked work."
+  (dm-org-file "WORKLOG"))
+
 (defun dm-org-clock-in-switch-state (state)
   "Return \"WIP\" when clocking in on a heading in STATE \"TODO\", else nil.
 Other states, such as IN_REVIEW or APPROVED, are left alone."
@@ -64,6 +68,15 @@ Other states, such as IN_REVIEW or APPROVED, are left alone."
   (org-log-into-drawer t)
   (org-clock-in-switch-to-state #'dm-org-clock-in-switch-state)
   (org-clock-out-when-done t)
+  ;; Save the running clock and clock history on exit and restore them on the
+  ;; next start, so a restart does not lose or orphan a clock.
+  (org-clock-persist t)
+  (org-clock-in-resume t)
+  (org-clock-history-length 20)
+  ;; After 15 idle minutes, ask whether to keep, subtract, or cancel the time.
+  (org-clock-idle-time 15)
+  (org-clock-out-remove-zero-time-clocks t)
+  (org-clock-report-include-clocking-task t)
   (org-outline-path-complete-in-steps nil)
   (org-pretty-entities nil)
   (org-priority-highest ?A)
@@ -80,6 +93,7 @@ Other states, such as IN_REVIEW or APPROVED, are left alone."
   (org-startup-with-inline-images t)
   (org-tags-column 0)
   :config
+  (org-clock-persistence-insinuate)
   (org-babel-do-load-languages
    'org-babel-load-languages
    '((python . t))))

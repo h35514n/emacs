@@ -15,6 +15,7 @@
 (setq bookmark-default-file dm-file-bookmarks)
 (setq custom-file dm-file-customizations)
 (setq eshell-directory-name dm-dir-eshell)
+(setq org-clock-persist-file dm-file-org-clock-save)
 (setq package-user-dir dm-dir-elpa)
 (setq persistent-scratch-save-file dm-file-scratch)
 (setq project-list-file dm-file-project-list)
