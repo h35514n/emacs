@@ -342,5 +342,104 @@ CLOCK: [2026-12-03 Thu 10:00]--[2026-12-03 Thu 11:00] =>  1:00
       (delete-file work-file)
       (delete-file personal-file))))
 
+(defconst dm-org-cycle-time-tests--review-fixture
+  "#+TODO: TODO WIP BLOCKED IN_REVIEW APPROVED | DONE CANCELED
+* Tickets
+** DONE API-1: Completed this week
+:PROPERTIES:
+:CREATED:  23/Nov/26
+:END:
+:LOGBOOK:
+- State \"DONE\"       from \"APPROVED\"   [2026-12-03 Thu 10:49]
+- State \"APPROVED\"   from \"IN_REVIEW\"  [2026-12-01 Tue 11:28]
+- State \"IN_REVIEW\"  from \"APPROVED\"   [2026-11-30 Mon 08:47]
+- State \"APPROVED\"   from \"IN_REVIEW\"  [2026-11-30 Mon 08:46]
+- State \"IN_REVIEW\"  from \"WIP\"        [2026-11-27 Fri 14:03]
+- State \"WIP\"        from              [2026-11-27 Fri 12:59]
+:END:
+** WIP API-2: Sent back from review
+:PROPERTIES:
+:CREATED:  01/Dec/26
+:DEFECT_OF: API-1
+:END:
+:LOGBOOK:
+- State \"WIP\"        from \"IN_REVIEW\"  [2026-12-02 Wed 15:00]
+- State \"IN_REVIEW\"  from \"WIP\"        [2026-12-01 Tue 10:00]
+- State \"WIP\"        from \"TODO\"       [2026-12-01 Tue 09:00]
+:END:
+** DONE API-3: Completed last week
+:LOGBOOK:
+- State \"DONE\"       from \"APPROVED\"   [2026-11-26 Thu 10:00]
+- State \"APPROVED\"   from \"IN_REVIEW\"  [2026-11-25 Wed 10:00]
+- State \"IN_REVIEW\"  from \"WIP\"        [2026-11-24 Tue 10:00]
+:END:
+"
+  "Worklog with tickets that test each weekly review measure.")
+
+(defun dm-org-cycle-time-tests--review (week)
+  "Return the weekly review for WEEK from the review fixture."
+  (with-temp-buffer
+    (insert dm-org-cycle-time-tests--review-fixture)
+    (delay-mode-hooks (org-mode))
+    (dm-org-cycle-time-weekly-review week (dm-org-cycle-time--review-entries))))
+
+(ert-deftest dm-org-cycle-time-weekly-review-measures ()
+  (let ((review (dm-org-cycle-time-tests--review "2026-W49")))
+    (should (equal (plist-get review :completed) '("API-1")))
+    (should (equal (plist-get review :in-review) '(("API-1" . 2))))
+    (should (equal (plist-get review :after-approval) '(("API-1" . 2))))
+    (should (equal (plist-get review :rework)
+                   '(("API-2" "IN_REVIEW" "WIP" "2026-12-02"))))
+    (should (equal (plist-get review :defects) '(("API-2" . "API-1"))))))
+
+(ert-deftest dm-org-cycle-time-weekly-review-keeps-to-its-week ()
+  (let ((review (dm-org-cycle-time-tests--review "2026-W48")))
+    (should (equal (plist-get review :completed) '("API-3")))
+    (should-not (plist-get review :rework))
+    (should-not (plist-get review :defects))))
+
+(ert-deftest dm-org-cycle-time-weekly-review-correction-window ()
+  (let ((dm-org-cycle-time-correction-minutes 0))
+    (should (equal (car (plist-get (dm-org-cycle-time-tests--review "2026-W49")
+                                   :rework))
+                   '("API-1" "APPROVED" "IN_REVIEW" "2026-11-30")))))
+
+(ert-deftest dm-org-cycle-time-weekly-review-dblock-reads-file ()
+  (let* ((dir (make-temp-file "weekly-review-" t))
+         (default-directory (file-name-as-directory dir)))
+    (unwind-protect
+        (progn
+          (with-temp-file (expand-file-name "WORKLOG.org" dir)
+            (insert dm-org-cycle-time-tests--review-fixture))
+          (with-temp-buffer
+            (insert "#+BEGIN: weekly-review :week 2026-W49\n#+END:\n")
+            (delay-mode-hooks (org-mode))
+            (goto-char (point-min))
+            (org-update-dblock)
+            (should (string-match-p "^- Completed: 1 (API-1)$" (buffer-string)))
+            (should (string-match-p "^- Rework: 1 (API-2 IN_REVIEW→WIP 12/02)$"
+                                    (buffer-string)))
+            (should (string-match-p "^- Defects: 1 (API-2 of API-1)$"
+                                    (buffer-string)))))
+      (when-let* ((buffer (get-file-buffer (expand-file-name "WORKLOG.org" dir))))
+        (kill-buffer buffer))
+      (delete-directory dir t))))
+
+(ert-deftest dm-org-cycle-time-save-updates-only-current-week ()
+  (with-temp-buffer
+    (insert "#+BEGIN: weekly-review :week 2026-W48\nold\n#+END:\n"
+            "#+BEGIN: weekly-review :week 2026-W49\nold\n#+END:\n")
+    (delay-mode-hooks (org-mode))
+    (let ((org-overriding-default-time (encode-time 0 0 12 2 12 2026))
+          (updated nil))
+      (cl-letf (((symbol-function 'org-dblock-write:weekly-review)
+                 (lambda (params)
+                   (push (plist-get params :week) updated)
+                   (insert "new"))))
+        (dm-org-cycle-time--update-current-week-on-save))
+      (should (equal updated '(2026-W49)))
+      (should (string-match-p "W48\nold\n" (buffer-string)))
+      (should (string-match-p "W49\nnew\n" (buffer-string))))))
+
 (provide 'dm-org-cycle-time-tests)
 ;;; dm-org-cycle-time-tests.el ends here

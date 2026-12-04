@@ -2,7 +2,7 @@
 
 ;;; Commentary:
 
-;; Builds the cycle-time and ticket-effort tables in TICKETS.org.  For every heading
+;; Builds the cycle-time and ticket-effort tables in WORKLOG.org.  For every heading
 ;; whose title starts with a ticket ID (`API-123:'), the LOGBOOK state-change
 ;; lines give four milestones: the first WIP, the first IN_REVIEW, the
 ;; latest APPROVED and the latest DONE.  The cycle-time table shows weekdays
@@ -14,12 +14,19 @@
 ;;
 ;; Put `#+BEGIN: cycle-time' or `#+BEGIN: ticket-effort' and `#+END:' lines
 ;; where the tables belong.  They update on `C-c C-c' and on every save.
+;;
+;; A `#+BEGIN: weekly-review :week 2026-W49' block lists the week's completed
+;; tickets, review and post-approval wait in weekdays, rework (backward state
+;; changes), and defects (tickets with a DEFECT_OF property).  It reads
+;; WORKLOG.org by default.  Weekly-review and clocktable blocks for the
+;; current ISO week update on save; earlier weeks keep their values.
 
 ;;; Code:
 
 (require 'org)
 (require 'org-clock)
 (require 'org-duration)
+(require 'cal-iso)
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
@@ -280,6 +287,233 @@ MINUTES is nil when no closed clock exists.  CLOSED-P is nil if a clock is open.
       (insert (orgtbl-to-orgtbl modes nil))
       (org-table-align))))
 
+;;; Weekly review
+
+(defconst dm-org-cycle-time--transition-regexp
+  (concat "^[ \t]*- State \"\\([A-Z_]+\\)\"[ \t]+from[ \t]*"
+          "\\(?:\"\\([A-Z_]*\\)\"\\)?[ \t]*"
+          "\\[\\([0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}[^]]*\\)\\]")
+  "Regexp matching any state-change line in a LOGBOOK.
+Group 1 is the new state, group 2 the old state, which is absent when the
+heading had none, and group 3 the timestamp text.")
+
+(defconst dm-org-cycle-time--state-ranks
+  '(("TODO" . 0) ("WIP" . 1) ("IN_REVIEW" . 2) ("APPROVED" . 3) ("DONE" . 4))
+  "Rank of each state on the way to DONE.
+A change to a lower rank is rework.  Unranked states, such as BLOCKED and
+CANCELED, never count as rework.")
+
+(defvar dm-org-cycle-time-correction-minutes 5
+  "Minutes within which a backward state change counts as a correction.
+A heading moved back to its old state this soon after leaving it was set
+by mistake, so neither change counts.")
+
+(defconst dm-org-cycle-time--months
+  '("Jan" "Feb" "Mar" "Apr" "May" "Jun" "Jul" "Aug" "Sep" "Oct" "Nov" "Dec")
+  "Month abbreviations used in Jira dates.")
+
+(defun dm-org-cycle-time--transitions (end)
+  "Return the state changes in the LOGBOOK before END, oldest first.
+Each is (TO FROM SECONDS DATE), where DATE is an ISO date."
+  (let (transitions)
+    (when (re-search-forward "^[ \t]*:LOGBOOK:[ \t]*$" end t)
+      (when-let* ((log-end (save-excursion
+                             (re-search-forward "^[ \t]*:END:[ \t]*$" end t))))
+        (while (re-search-forward dm-org-cycle-time--transition-regexp log-end t)
+          (let ((stamp (match-string 3)))
+            (push (list (match-string 1) (match-string 2)
+                        (float-time (org-time-string-to-time stamp))
+                        (substring stamp 0 10))
+                  transitions)))))
+    ;; Org logs the newest change first, so pushing leaves the oldest first.
+    ;; The stable sort fixes any line out of order and keeps same-minute pairs.
+    (sort transitions (lambda (a b) (< (nth 2 a) (nth 2 b))))))
+
+(defun dm-org-cycle-time--backward-p (transition)
+  "Return non-nil when TRANSITION moves to a lower-ranked state."
+  (let ((to (cdr (assoc (nth 0 transition) dm-org-cycle-time--state-ranks)))
+        (from (cdr (assoc (nth 1 transition) dm-org-cycle-time--state-ranks))))
+    (and to from (< to from))))
+
+(defun dm-org-cycle-time--without-corrections (transitions)
+  "Return TRANSITIONS, oldest first, without corrected mistakes.
+A backward change made within `dm-org-cycle-time-correction-minutes' of the
+change into its old state undoes that change, so both are dropped."
+  (let (kept)
+    (dolist (transition transitions)
+      (let ((previous (car kept)))
+        (if (and previous
+                 (dm-org-cycle-time--backward-p transition)
+                 (equal (nth 0 previous) (nth 1 transition))
+                 (<= (- (nth 2 transition) (nth 2 previous))
+                     (* 60 dm-org-cycle-time-correction-minutes)))
+            (pop kept)
+          (push transition kept))))
+    (nreverse kept)))
+
+(defun dm-org-cycle-time--first-date (state transitions)
+  "Return the date of the first change to STATE in TRANSITIONS, or nil."
+  (nth 3 (seq-find (lambda (transition) (equal (car transition) state))
+                   transitions)))
+
+(defun dm-org-cycle-time--last-date (state transitions)
+  "Return the date of the latest change to STATE in TRANSITIONS, or nil."
+  (dm-org-cycle-time--first-date state (reverse transitions)))
+
+(defun dm-org-cycle-time--parse-date (value)
+  "Return the ISO date in VALUE, or nil.
+VALUE is a Jira date such as 17/Nov/26 or contains an Org date."
+  (cond
+   ((null value) nil)
+   ((string-match "[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}" value)
+    (match-string 0 value))
+   ((string-match "\\`[ \t]*\\([0-9]\\{1,2\\}\\)/\\([A-Za-z]\\{3\\}\\)/\\([0-9]\\{2,4\\}\\)"
+                  value)
+    (let ((day (string-to-number (match-string 1 value)))
+          (month (cl-position (capitalize (match-string 2 value))
+                              dm-org-cycle-time--months :test #'equal))
+          (year (string-to-number (match-string 3 value))))
+      (when month
+        (format "%04d-%02d-%02d" (if (< year 100) (+ 2000 year) year)
+                (1+ month) day))))))
+
+(defun dm-org-cycle-time--review-entry ()
+  "Return weekly review data for the ticket at point as a plist."
+  (let* ((end (save-excursion (outline-next-heading) (point)))
+         (transitions (dm-org-cycle-time--without-corrections
+                       (save-excursion (dm-org-cycle-time--transitions end)))))
+    (list :ticket (dm-org-cycle-time--ticket)
+          :state (org-get-todo-state)
+          :transitions transitions
+          :defect-of (org-entry-get (point) "DEFECT_OF")
+          :created (or (dm-org-cycle-time--parse-date
+                        (org-entry-get (point) "CREATED"))
+                       (nth 3 (car transitions))))))
+
+(defun dm-org-cycle-time--review-entries ()
+  "Return weekly review data for all ticket headings in the current buffer."
+  (let (entries)
+    (save-excursion
+      (save-restriction
+        (widen)
+        (org-map-entries
+         (lambda ()
+           (when (dm-org-cycle-time--ticket)
+             (push (dm-org-cycle-time--review-entry) entries))))))
+    (nreverse entries)))
+
+(defun dm-org-cycle-time--week-range (week)
+  "Return (MONDAY . NEXT-MONDAY) as absolute days for ISO WEEK.
+WEEK is a string such as \"2026-W49\"."
+  (unless (string-match "\\`\\([0-9]\\{4\\}\\)-W\\([0-9]\\{1,2\\}\\)\\'" week)
+    (user-error "Not an ISO week: %s" week))
+  (let ((start (calendar-iso-to-absolute
+                (list (string-to-number (match-string 2 week))
+                      1
+                      (string-to-number (match-string 1 week))))))
+    (cons start (+ start 7))))
+
+(defun dm-org-cycle-time-weekly-review (week entries)
+  "Return the weekly review measures for ISO WEEK from ticket ENTRIES.
+The result is a plist:
+  :completed       tickets now DONE whose latest DONE is in WEEK
+  :in-review       (TICKET . WEEKDAYS) from first IN_REVIEW to latest
+                   APPROVED, for tickets approved in WEEK and still approved
+  :after-approval  (TICKET . WEEKDAYS) from latest APPROVED to DONE, for
+                   completed tickets
+  :rework          (TICKET FROM TO DATE) for backward changes in WEEK
+  :defects         (TICKET . DEFECT-OF) for defects created in WEEK"
+  (let* ((range (dm-org-cycle-time--week-range week))
+         (in-week (lambda (date)
+                    (and date
+                         (let ((day (org-time-string-to-absolute date)))
+                           (and (<= (car range) day) (< day (cdr range)))))))
+         completed in-review after-approval rework defects)
+    (dolist (entry entries)
+      (let* ((ticket (plist-get entry :ticket))
+             (state (plist-get entry :state))
+             (transitions (plist-get entry :transitions))
+             (reviewed (dm-org-cycle-time--first-date "IN_REVIEW" transitions))
+             (approved (dm-org-cycle-time--last-date "APPROVED" transitions))
+             (done (dm-org-cycle-time--last-date "DONE" transitions)))
+        (when (and (equal state "DONE") (funcall in-week done))
+          (push ticket completed)
+          (when approved
+            (push (cons ticket (dm-org-cycle-time--weekdays approved done))
+                  after-approval)))
+        (when (and reviewed
+                   (member state '("APPROVED" "DONE"))
+                   (funcall in-week approved))
+          (push (cons ticket (dm-org-cycle-time--weekdays reviewed approved))
+                in-review))
+        (dolist (transition transitions)
+          (when (and (dm-org-cycle-time--backward-p transition)
+                     (funcall in-week (nth 3 transition)))
+            (push (list ticket (nth 1 transition) (nth 0 transition)
+                        (nth 3 transition))
+                  rework)))
+        (when (and (plist-get entry :defect-of)
+                   (funcall in-week (plist-get entry :created)))
+          (push (cons ticket (plist-get entry :defect-of)) defects))))
+    (list :completed (nreverse completed)
+          :in-review (nreverse in-review)
+          :after-approval (nreverse after-approval)
+          :rework (nreverse rework)
+          :defects (nreverse defects))))
+
+(defun dm-org-cycle-time--days-summary (pairs)
+  "Describe (TICKET . WEEKDAYS) PAIRS by median, count, and ticket."
+  (if (null pairs)
+      "none"
+    (format "median %.1f weekdays, N=%d (%s)"
+            (float (dm-org-cycle-time--median (mapcar #'cdr pairs)))
+            (length pairs)
+            (mapconcat (lambda (pair) (format "%s %d" (car pair) (cdr pair)))
+                       pairs ", "))))
+
+(defun dm-org-cycle-time--count-summary (items)
+  "Describe ITEMS, a list of strings, by count and value."
+  (if items
+      (format "%d (%s)" (length items) (string-join items ", "))
+    "none"))
+
+(defun dm-org-cycle-time-weekly-review-lines (review)
+  "Return the weekly REVIEW plist as Org list lines."
+  (list
+   (concat "- Completed: "
+           (dm-org-cycle-time--count-summary (plist-get review :completed)))
+   (concat "- In review: "
+           (dm-org-cycle-time--days-summary (plist-get review :in-review)))
+   (concat "- After approval: "
+           (dm-org-cycle-time--days-summary (plist-get review :after-approval)))
+   (concat "- Rework: "
+           (dm-org-cycle-time--count-summary
+            (mapcar (pcase-lambda (`(,ticket ,from ,to ,date))
+                      (format "%s %s→%s %s" ticket from to
+                              (dm-org-cycle-time--short-date date)))
+                    (plist-get review :rework))))
+   (concat "- Defects: "
+           (dm-org-cycle-time--count-summary
+            (mapcar (pcase-lambda (`(,ticket . ,parent))
+                      (format "%s of %s" ticket parent))
+                    (plist-get review :defects))))))
+
+;;;###autoload
+(defun org-dblock-write:weekly-review (params)
+  "Write the measures for a `#+BEGIN: weekly-review' dynamic block.
+PARAMS takes :week, an ISO week such as 2026-W49, and :file, the worklog
+relative to the current file, which defaults to WORKLOG.org."
+  (let* ((week (or (plist-get params :week)
+                   (user-error "The weekly-review block needs :week")))
+         (file (expand-file-name
+                (format "%s" (or (plist-get params :file) "WORKLOG.org"))))
+         (entries (with-current-buffer (find-file-noselect file)
+                    (dm-org-cycle-time--review-entries))))
+    (insert (string-join
+             (dm-org-cycle-time-weekly-review-lines
+              (dm-org-cycle-time-weekly-review (format "%s" week) entries))
+             "\n"))))
+
 (defun dm-org-cycle-time--update-on-save ()
   "Update cycle-time and ticket-effort blocks in the current buffer."
   (when (save-excursion
@@ -290,10 +524,28 @@ MINUTES is nil when no closed clock exists.  CLOSED-P is nil if a clock is open.
              "^[ \t]*#\\+BEGIN: \\(?:cycle-time\\|ticket-effort\\)\\b" nil t)))
     (org-update-all-dblocks)))
 
+(defun dm-org-cycle-time--update-current-week-on-save ()
+  "Update the weekly-review and clocktable blocks for the current ISO week.
+Blocks for earlier weeks stay as they are; update one with \\[org-ctrl-c-ctrl-c]."
+  (let ((regexp (format (concat "^[ \t]*#\\+BEGIN: \\(?:weekly-review\\|clocktable\\)\\b"
+                                ".*:\\(?:week\\|block\\) %s\\(?:[ \t]\\|$\\)")
+                        (regexp-quote (format-time-string
+                                       "%G-W%V" (org-current-effective-time))))))
+    (save-excursion
+      (save-restriction
+        (widen)
+        (goto-char (point-min))
+        (while (re-search-forward regexp nil t)
+          (goto-char (match-beginning 0))
+          (org-update-dblock)
+          (forward-line 1))))))
+
 (add-hook 'org-mode-hook
           (lambda ()
             (add-hook 'before-save-hook
-                      #'dm-org-cycle-time--update-on-save nil t)))
+                      #'dm-org-cycle-time--update-on-save nil t)
+            (add-hook 'before-save-hook
+                      #'dm-org-cycle-time--update-current-week-on-save nil t)))
 
 (provide 'dm-org-cycle-time)
 ;;; dm-org-cycle-time.el ends here
