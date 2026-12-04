@@ -515,6 +515,10 @@ Every list is followed by a blank line.  ABBREVS is an alist of
 "Write the cycle-time table for a `#+BEGIN: cycle-time' dynamic block.
 
 (fn PARAMS)")
+(autoload 'org-dblock-write:ticket-effort "dm-org-cycle-time"
+"Write the ticket effort table for a `#+BEGIN: ticket-effort' block.
+
+(fn PARAMS)")
 (register-definition-prefixes "dm-org-cycle-time" '("dm-org-cycle-time-"))
 
 

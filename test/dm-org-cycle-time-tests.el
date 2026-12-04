@@ -41,33 +41,44 @@
     (nreverse rows)))
 
 (defun dm-org-cycle-time-tests--footer (text)
-  "Return the average row of the table for Org TEXT, or nil if absent."
+  "Return the median row of the table for Org TEXT, or nil if absent."
   (cadr (memq 'hline (cddr (dm-org-cycle-time-tests--table text)))))
 
-(defun dm-org-cycle-time-tests--sum (text)
-  "Return the sum row of the table for Org TEXT, or nil if absent."
+(defun dm-org-cycle-time-tests--count (text)
+  "Return the sample-count row of the table for Org TEXT, or nil."
   (caddr (memq 'hline (cddr (dm-org-cycle-time-tests--table text)))))
+
+(defun dm-org-cycle-time-tests--effort-rows (text)
+  "Return effort rows for Org TEXT."
+  (with-temp-buffer
+    (insert "#+TODO: TODO WIP IN_REVIEW | APPROVED DONE\n" text)
+    (delay-mode-hooks (org-mode))
+    (cddr (dm-org-cycle-time-effort-table))))
 
 (ert-deftest dm-org-cycle-time-plain-heading ()
   (should (equal (dm-org-cycle-time-tests--rows
                   (dm-org-cycle-time-tests--entry "API-1: Plain"))
-                 '(("API-1" "11/02" 3 2 "-" "-" 5 "-")))))
+                 '(("API-1" "11/02" 3 2 "-" "-" "-")))))
 
-(ert-deftest dm-org-cycle-time-estimate-from-effort ()
-  (let ((table (dm-org-cycle-time-tests--table
-                (dm-org-cycle-time-tests--entry "API-1: Estimated" "2:15"))))
+(ert-deftest dm-org-cycle-time-estimate-in-effort-table ()
+  (let ((table (with-temp-buffer
+                 (insert "#+TODO: TODO WIP IN_REVIEW | APPROVED DONE\n"
+                         (dm-org-cycle-time-tests--entry
+                          "API-1: Estimated" "2:15"))
+                 (delay-mode-hooks (org-mode))
+                 (dm-org-cycle-time-effort-table))))
     (should (equal (car table)
-                   '("Ticket" "Started" "WIP" "PR" "To done" "Done"
-                     "Total" "Estimate")))
-    (should (equal (nth 7 (car (cddr table))) "2:15"))
-    (should (equal (nth 7 (car (last table))) "2:15"))))
+                   '("Ticket" "Plan" "No AI" "Clocked" "Plan error"
+                     "No-AI gap" "AI mode")))
+    (should (equal (car (cddr table))
+                   '("API-1" "2:15" "-" "-" "-" "-" "-")))))
 
 (ert-deftest dm-org-cycle-time-link-headings ()
   (dolist (heading '("[[jira:API-2][API-2]]: Jira link"
                      "[[https://example.com/browse/API-2][API-2]]: URL link"))
     (should (equal (dm-org-cycle-time-tests--rows
                     (dm-org-cycle-time-tests--entry heading))
-                   '(("API-2" "11/02" 3 2 "-" "-" 5 "-"))))))
+                   '(("API-2" "11/02" 3 2 "-" "-" "-"))))))
 
 (ert-deftest dm-org-cycle-time-done-days ()
   (should (equal (dm-org-cycle-time-tests--rows
@@ -77,7 +88,7 @@
 - State \"APPROVED\"    from \"IN_REVIEW\" [2026-11-09 Mon 10:00]
 :END:
 ")
-                 '(("API-5" "-" "-" "-" 3 "11/12" "-" "-")))))
+                 '(("API-5" "-" "-" "-" 3 "11/12" "-")))))
 
 (ert-deftest dm-org-cycle-time-total-with-skipped-states ()
   (should (equal (dm-org-cycle-time-tests--rows
@@ -87,7 +98,7 @@
 - State \"WIP\"         from \"TODO\"      [2026-11-12 Thu 09:00]
 :END:
 ")
-                 '(("API-6" "11/12" "-" "-" "-" "11/16" 2 "-")))))
+                 '(("API-6" "11/12" "-" "-" "-" "11/16" 2)))))
 
 (ert-deftest dm-org-cycle-time-skips-untracked-headings ()
   (should-not (dm-org-cycle-time-tests--rows
@@ -100,9 +111,9 @@
 - State \"WIP\"        from \"TODO\"      [2026-11-02 Mon 09:00]
 :END:
 ")
-                 '(("API-3" "11/02" "-" "-" "-" "-" "-" "-")))))
+                 '(("API-3" "11/02" "-" "-" "-" "-" "-")))))
 
-(ert-deftest dm-org-cycle-time-average-footer ()
+(ert-deftest dm-org-cycle-time-median-footer ()
   (should (equal (dm-org-cycle-time-tests--footer
                   (concat
                    (dm-org-cycle-time-tests--entry "API-1: First" "2:00")
@@ -122,10 +133,10 @@
 - State \"WIP\"        from \"TODO\"      [2026-11-02 Mon 09:00]
 :END:
 "))
-                 '("Avg" "" "2.5" "1.5" "2.0" "" "5.0" "1:30"))))
+                 '("Median" "" "2.5" "1.5" "2.0" "" "5.0"))))
 
-(ert-deftest dm-org-cycle-time-sum-footer-treats-missing-as-zero ()
-  (should (equal (dm-org-cycle-time-tests--sum
+(ert-deftest dm-org-cycle-time-count-footer-excludes-missing ()
+  (should (equal (dm-org-cycle-time-tests--count
                   (concat (dm-org-cycle-time-tests--entry "API-1: First" "2:00")
                           "* DONE API-2: Second
 :PROPERTIES:
@@ -137,24 +148,24 @@
 :END:
 "
                           (dm-org-cycle-time-tests--entry "API-3: Third")))
-                 '("Sum" "" 6 4 3 "" 10 "3:00"))))
+                 '("N" "" 2 2 1 "" 0))))
 
-(ert-deftest dm-org-cycle-time-average-footer-all-missing ()
+(ert-deftest dm-org-cycle-time-median-footer-all-missing ()
   (should (equal (dm-org-cycle-time-tests--footer
                   "* WIP API-3: Only started
 :LOGBOOK:
 - State \"WIP\"        from \"TODO\"      [2026-11-02 Mon 09:00]
 :END:
 ")
-                 '("Avg" "" "-" "-" "-" "" "-" "-")))
-  (should (equal (dm-org-cycle-time-tests--sum
+                 '("Median" "" "-" "-" "-" "" "-")))
+  (should (equal (dm-org-cycle-time-tests--count
                   (dm-org-cycle-time-tests--entry "API-3: No estimate"))
-                 '("Sum" "" 3 2 0 "" 5 "0:00"))))
+                 '("N" "" 1 1 0 "" 0))))
 
 (ert-deftest dm-org-cycle-time-empty-table-has-no-footer ()
   (should-not (dm-org-cycle-time-tests--footer
                (dm-org-cycle-time-tests--entry "Not a ticket")))
-  (should-not (dm-org-cycle-time-tests--sum
+  (should-not (dm-org-cycle-time-tests--count
                (dm-org-cycle-time-tests--entry "Not a ticket"))))
 
 (ert-deftest dm-org-cycle-time-dblock-fills-table ()
@@ -164,14 +175,172 @@
             "#+BEGIN: cycle-time\n#+END:\n")
     (delay-mode-hooks (org-mode))
     (org-update-all-dblocks)
-    (should (string-match-p "| Ticket +| Started +| WIP +| +PR +| To done +| Done +| Total +| Estimate +|"
+    (should (string-match-p "| Ticket +| Started +| To review (d) +| Review (d) +| After approval (d) +| Done +| Total (d) +|"
                             (buffer-string)))
-    (should (string-match-p "| API-4 +| 11/02 +| +3 | +2 | - +| - +| +5 | +2:15 |"
+    (should (string-match-p "| API-4 +| 11/02 +| +3 | +2 | - +| - +| - +|"
                             (buffer-string)))
-    (should (string-match-p "| Avg +| +| +3\\.0 | +2\\.0 | - +| +| +5\\.0 | +2:15 |"
+    (should (string-match-p "| Median +| +| +3\\.0 | +2\\.0 | - +| +| - +|"
                             (buffer-string)))
-    (should (string-match-p "| Sum +| +| +3 | +2 | 0 +| +| +5 | +2:15 |"
+    (should (string-match-p "| N +| +| +1 | +1 | 0 +| +| 0 +|"
                             (buffer-string)))))
+
+(ert-deftest dm-org-cycle-time-effort-sums-ticket-and-child-clocks ()
+  (should
+   (equal (dm-org-cycle-time-tests--effort-rows
+           "* DONE API-10: Clocked work
+:PROPERTIES:
+:EFFORT: 2:00
+:NO_AI_EFFORT: 4:00
+:AI_MODE: chat
+:END:
+:LOGBOOK:
+CLOCK: [2026-12-03 Thu 09:00]--[2026-12-03 Thu 10:00] =>  1:00
+- State \"DONE\" from \"WIP\" [2026-12-03 Thu 11:00]
+:END:
+** Review fixes
+:LOGBOOK:
+CLOCK: [2026-12-03 Thu 10:15]--[2026-12-03 Thu 10:45] =>  0:30
+:END:
+")
+          '(("API-10" "2:00" "4:00" "1:30" "-0:30" "2:30" "chat")))))
+
+(ert-deftest dm-org-cycle-time-effort-excludes-incomplete-records ()
+  (should
+   (equal (dm-org-cycle-time-tests--effort-rows
+           "* WIP API-11: Still active
+:PROPERTIES:
+:EFFORT: 2:00
+:NO_AI_EFFORT: 4:00
+:AI_MODE: agent
+:END:
+:LOGBOOK:
+CLOCK: [2026-12-03 Thu 09:00]--[2026-12-03 Thu 10:00] =>  1:00
+:END:
+* DONE API-12: Historical
+:PROPERTIES:
+:EFFORT: 3:00
+:NO_AI_EFFORT: 6:00
+:AI_MODE: none
+:END:
+* DONE API-13: Clock left open
+:PROPERTIES:
+:EFFORT: 2:00
+:NO_AI_EFFORT: 4:00
+:AI_MODE: none
+:END:
+:LOGBOOK:
+CLOCK: [2026-12-03 Thu 09:00]--[2026-12-03 Thu 10:00] =>  1:00
+CLOCK: [2026-12-03 Thu 10:00]
+:END:
+")
+          '(("API-11" "2:00" "4:00" "1:00" "-" "-" "agent")
+            ("API-12" "3:00" "6:00" "-" "-" "-" "none")
+            ("API-13" "2:00" "4:00" "1:00" "-" "-" "none")))))
+
+(ert-deftest dm-org-cycle-time-reopened-ticket-is-not-complete ()
+  (let ((text "* WIP API-14: Reopened
+:PROPERTIES:
+:EFFORT: 1:00
+:NO_AI_EFFORT: 2:00
+:AI_MODE: agent
+:END:
+:LOGBOOK:
+CLOCK: [2026-12-03 Thu 09:00]--[2026-12-03 Thu 10:00] =>  1:00
+- State \"WIP\" from \"DONE\" [2026-12-04 Fri 09:00]
+- State \"DONE\" from \"WIP\" [2026-12-03 Thu 10:00]
+- State \"WIP\" from \"TODO\" [2026-12-03 Thu 09:00]
+:END:
+"))
+    (should (equal (dm-org-cycle-time-tests--effort-rows text)
+                   '(("API-14" "1:00" "2:00" "1:00" "-" "-" "agent"))))
+    (should (equal (dm-org-cycle-time-tests--rows text)
+                   '(("API-14" "12/03" "-" "-" "-" "-" "-"))))))
+
+(ert-deftest dm-org-cycle-time-effort-mode-summary-uses-median ()
+  (with-temp-buffer
+    (insert "#+TODO: TODO WIP IN_REVIEW | APPROVED DONE\n"
+            "* DONE API-20: First chat ticket
+:PROPERTIES:
+:EFFORT: 1:00
+:NO_AI_EFFORT: 3:00
+:AI_MODE: chat
+:END:
+:LOGBOOK:
+CLOCK: [2026-12-03 Thu 09:00]--[2026-12-03 Thu 10:00] =>  1:00
+:END:
+* DONE API-21: Second chat ticket
+:PROPERTIES:
+:EFFORT: 2:00
+:NO_AI_EFFORT: 5:00
+:AI_MODE: chat
+:END:
+:LOGBOOK:
+CLOCK: [2026-12-03 Thu 10:00]--[2026-12-03 Thu 12:00] =>  2:00
+:END:
+* DONE API-22: Agent ticket
+:PROPERTIES:
+:EFFORT: 1:00
+:NO_AI_EFFORT: 2:00
+:AI_MODE: agent
+:END:
+:LOGBOOK:
+CLOCK: [2026-12-03 Thu 12:00]--[2026-12-03 Thu 13:00] =>  1:00
+:END:
+#+BEGIN: ticket-effort
+#+END:
+")
+    (delay-mode-hooks (org-mode))
+    (should (equal (dm-org-cycle-time--mode-table
+                    (dm-org-cycle-time--effort-entries))
+                   '(("AI mode" "Tickets" "Median no-AI gap") hline
+                     ("chat" 2 "2:30") ("agent" 1 "1:00"))))
+    (org-update-all-dblocks)
+    (should (string-match-p "| AI mode +| Tickets +| Median no-AI gap +|"
+                            (buffer-string)))
+    (should (string-match-p "| chat +| +2 | +2:30 |"
+                            (buffer-string)))))
+
+(ert-deftest dm-org-cycle-time-weekly-clocktable-keeps-week-and-work ()
+  (let ((work-file (make-temp-file "cycle-time-work-" nil ".org"))
+        (personal-file (make-temp-file "cycle-time-personal-" nil ".org")))
+    (unwind-protect
+        (progn
+          (with-temp-file work-file
+            (insert "* Work :work:
+** Meetings
+:LOGBOOK:
+CLOCK: [2026-12-03 Thu 09:00]--[2026-12-03 Thu 10:00] =>  1:00
+:END:
+** Next week
+:LOGBOOK:
+CLOCK: [2026-12-07 Mon 09:00]--[2026-12-07 Mon 11:00] =>  2:00
+:END:
+"))
+          (with-temp-file personal-file
+            (insert "* Personal
+** Errand
+:LOGBOOK:
+CLOCK: [2026-12-03 Thu 10:00]--[2026-12-03 Thu 11:00] =>  1:00
+:END:
+"))
+          (with-temp-buffer
+            (insert "#+BEGIN: clocktable :scope agenda :block 2026-W49 :match \"work\" :maxlevel 2
+#+END:
+")
+            (delay-mode-hooks (org-mode))
+            (let ((org-agenda-files (list work-file personal-file)))
+              (org-update-all-dblocks))
+            (goto-char (point-min))
+            (re-search-forward "^#\\+BEGIN: clocktable")
+            (let ((start (point)))
+              (re-search-forward "^#\\+END:")
+              (let ((table (buffer-substring-no-properties start (point))))
+                (should (string-match-p "Meetings" table))
+                (should (string-match-p "1:00" table))
+                (should-not (string-match-p "Next week" table))
+                (should-not (string-match-p "Errand" table))))))
+      (delete-file work-file)
+      (delete-file personal-file))))
 
 (provide 'dm-org-cycle-time-tests)
 ;;; dm-org-cycle-time-tests.el ends here

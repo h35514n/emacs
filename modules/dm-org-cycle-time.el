@@ -2,24 +2,26 @@
 
 ;;; Commentary:
 
-;; Builds the "Ticket Durations" table in TICKETS.org.  For every heading
+;; Builds the cycle-time and ticket-effort tables in TICKETS.org.  For every heading
 ;; whose title starts with a ticket ID (`API-123:'), the LOGBOOK state-change
-;; lines give three milestones: the first WIP, the first IN_REVIEW, the
-;; latest APPROVED and the latest DONE.  The table shows weekdays between
-;; them and the heading's EFFORT estimate.
+;; lines give four milestones: the first WIP, the first IN_REVIEW, the
+;; latest APPROVED and the latest DONE.  The cycle-time table shows weekdays
+;; between milestones.  The effort table compares estimates with Org clocks.
 ;;
 ;; The ticket ID is read from the heading as displayed, so a heading whose
 ;; label is an Org link (`[[jira:API-1][API-1]]: Title') matches like a plain
 ;; one.
 ;;
-;; Put `#+BEGIN: cycle-time' and `#+END:' lines where the table belongs.  The
-;; table updates on `C-c C-c' and on every save of an Org buffer that has
-;; such a block, so the file needs no code or file-local variables.
+;; Put `#+BEGIN: cycle-time' or `#+BEGIN: ticket-effort' and `#+END:' lines
+;; where the tables belong.  They update on `C-c C-c' and on every save.
 
 ;;; Code:
 
 (require 'org)
+(require 'org-clock)
 (require 'org-duration)
+(require 'cl-lib)
+(require 'seq)
 (require 'subr-x)
 
 (defconst dm-org-cycle-time--ticket-regexp "\\`\\(API-[0-9]+\\):"
@@ -78,75 +80,59 @@ Count includes FROM and excludes TO.  Reversed dates give a negative count."
   "Format ISO DATE as MM/DD, or \"-\" when DATE is nil."
   (if date (subst-char-in-string ?- ?/ (substring date 5)) "-"))
 
-(defun dm-org-cycle-time--row (ticket started reviewed approved done effort)
-  "Return a table row for TICKET from its milestone dates and EFFORT."
+(defun dm-org-cycle-time--row (ticket started reviewed approved done)
+  "Return a cycle-time row for TICKET from its milestone dates."
   (list ticket
         (dm-org-cycle-time--short-date started)
         (dm-org-cycle-time--weekdays started reviewed)
         (dm-org-cycle-time--weekdays reviewed approved)
         (dm-org-cycle-time--weekdays approved done)
         (dm-org-cycle-time--short-date done)
-        (dm-org-cycle-time--weekdays started (or done approved))
-        (or effort "-")))
+        (dm-org-cycle-time--weekdays started done)))
 
-(defun dm-org-cycle-time--column-average (rows col)
-  "Return the mean of numeric values in column COL of ROWS, or \"-\"."
-  (let ((sum 0)
-        (count 0))
-    (dolist (row rows)
-      (let ((val (nth col row)))
-        (when (numberp val)
-          (setq sum (+ sum val)
-                count (1+ count)))))
-    (if (zerop count)
-        "-"
-      (format "%.1f" (/ (float sum) count)))))
+(defun dm-org-cycle-time--median (values)
+  "Return the median of numeric VALUES, or nil when VALUES is empty."
+  (when values
+    (let* ((sorted (sort (copy-sequence values) #'<))
+           (count (length sorted))
+           (middle (/ count 2)))
+      (if (cl-oddp count)
+          (nth middle sorted)
+        (/ (+ (nth (1- middle) sorted) (nth middle sorted)) 2.0)))))
 
-(defun dm-org-cycle-time--column-sum (rows col)
-  "Return the sum of numeric values in column COL of ROWS.
-Missing values count as zero."
-  (let ((sum 0))
-    (dolist (row rows)
-      (let ((val (nth col row)))
-        (when (numberp val)
-          (setq sum (+ sum val)))))
-    sum))
+(defun dm-org-cycle-time--column-values (rows col)
+  "Return numeric values in column COL of ROWS."
+  (delq nil (mapcar (lambda (row)
+                      (let ((value (nth col row)))
+                        (and (numberp value) value)))
+                    rows)))
 
-(defun dm-org-cycle-time--estimate-stats (rows)
-  "Return (SUM . COUNT) of EFFORT minutes in ROWS."
-  (let ((sum 0)
-        (count 0))
-    (dolist (row rows)
-      (let ((effort (nth 7 row)))
-        (unless (equal effort "-")
-          (setq sum (+ sum (org-duration-to-minutes effort))
-                count (1+ count)))))
-    (cons sum count)))
+(defun dm-org-cycle-time--median-cell (rows col)
+  "Return formatted median of column COL in ROWS, or \"-\"."
+  (if-let* ((median (dm-org-cycle-time--median
+                     (dm-org-cycle-time--column-values rows col))))
+      (format "%.1f" (float median))
+    "-"))
 
-(defun dm-org-cycle-time--average-row (rows estimate-stats)
-  "Return a footer row with averages for ROWS and ESTIMATE-STATS."
-  (list "Avg"
+(defun dm-org-cycle-time--median-row (rows)
+  "Return a footer row with medians for ROWS."
+  (list "Median"
         ""
-        (dm-org-cycle-time--column-average rows 2)
-        (dm-org-cycle-time--column-average rows 3)
-        (dm-org-cycle-time--column-average rows 4)
+        (dm-org-cycle-time--median-cell rows 2)
+        (dm-org-cycle-time--median-cell rows 3)
+        (dm-org-cycle-time--median-cell rows 4)
         ""
-        (dm-org-cycle-time--column-average rows 6)
-        (if (zerop (cdr estimate-stats))
-            "-"
-          (org-duration-from-minutes
-           (round (/ (float (car estimate-stats)) (cdr estimate-stats)))))))
+        (dm-org-cycle-time--median-cell rows 6)))
 
-(defun dm-org-cycle-time--sum-row (rows estimate-stats)
-  "Return a footer row with totals for ROWS and ESTIMATE-STATS."
-  (list "Sum"
+(defun dm-org-cycle-time--count-row (rows)
+  "Return a footer row with sample counts for ROWS."
+  (list "N"
         ""
-        (dm-org-cycle-time--column-sum rows 2)
-        (dm-org-cycle-time--column-sum rows 3)
-        (dm-org-cycle-time--column-sum rows 4)
+        (length (dm-org-cycle-time--column-values rows 2))
+        (length (dm-org-cycle-time--column-values rows 3))
+        (length (dm-org-cycle-time--column-values rows 4))
         ""
-        (dm-org-cycle-time--column-sum rows 6)
-        (org-duration-from-minutes (car estimate-stats))))
+        (length (dm-org-cycle-time--column-values rows 6))))
 
 (defun dm-org-cycle-time-table ()
   "Return the cycle-time table for the current Org buffer."
@@ -158,23 +144,121 @@ Missing values count as zero."
          (lambda ()
            (when-let* ((ticket (dm-org-cycle-time--ticket)))
              (let ((end (save-excursion (outline-next-heading) (point))))
-               (pcase-let ((`(,started ,reviewed ,approved ,done)
+               (pcase-let ((`(,started ,reviewed ,approved ,logged-done)
                             (save-excursion
                               (dm-org-cycle-time--milestones end))))
-                 (when (or started reviewed approved done)
+                 (when (or started reviewed approved logged-done)
                    (push (dm-org-cycle-time--row
-                          ticket started reviewed approved done
-                          (org-entry-get (point) "EFFORT"))
+                          ticket started reviewed approved
+                          (and (equal (org-get-todo-state) "DONE") logged-done))
                          rows)))))))))
     (let ((data (nreverse rows)))
-      (append '(("Ticket" "Started" "WIP" "PR" "To done" "Done" "Total" "Estimate")
+      (append '(("Ticket" "Started" "To review (d)" "Review (d)"
+                "After approval (d)" "Done" "Total (d)")
                 hline)
               data
               (when data
-                (let ((estimate-stats (dm-org-cycle-time--estimate-stats data)))
-                  (list 'hline
-                        (dm-org-cycle-time--average-row data estimate-stats)
-                        (dm-org-cycle-time--sum-row data estimate-stats))))))))
+                (list 'hline
+                      (dm-org-cycle-time--median-row data)
+                      (dm-org-cycle-time--count-row data)))))))
+
+(defun dm-org-cycle-time--duration-minutes (value)
+  "Return minutes in Org duration VALUE, or nil when VALUE is invalid."
+  (when value
+    (condition-case nil
+        (org-duration-to-minutes value)
+      (error nil))))
+
+(defun dm-org-cycle-time--clock-data ()
+  "Return (MINUTES . CLOSED-P) for clocks in the current subtree.
+MINUTES is nil when no closed clock exists.  CLOSED-P is nil if a clock is open."
+  (save-excursion
+    (save-restriction
+      (org-narrow-to-subtree)
+      (goto-char (point-min))
+      (let (has-closed has-open)
+        (while (re-search-forward "^[ \t]*CLOCK:.*$" nil t)
+          (let ((line (match-string 0)))
+            (if (string-match-p "\\]--\\[" line)
+                (setq has-closed t)
+              (setq has-open t))))
+        (goto-char (point-min))
+        (cons (and has-closed (org-clock-sum-current-item))
+              (not has-open))))))
+
+(defun dm-org-cycle-time--effort-entry ()
+  "Return effort data for the ticket at point."
+  (let* ((ticket (dm-org-cycle-time--ticket))
+         (plan (org-entry-get (point) "EFFORT"))
+         (no-ai (org-entry-get (point) "NO_AI_EFFORT"))
+         (mode (org-entry-get (point) "AI_MODE"))
+         (clock (dm-org-cycle-time--clock-data))
+         (actual (car clock))
+         (complete (and (equal (org-get-todo-state) "DONE")
+                        (cdr clock)
+                        actual
+                        (dm-org-cycle-time--duration-minutes plan)
+                        (dm-org-cycle-time--duration-minutes no-ai)
+                        (member mode '("none" "chat" "agent")))))
+    (list ticket plan no-ai actual mode complete)))
+
+(defun dm-org-cycle-time--effort-entries ()
+  "Return effort data for all ticket headings in the current buffer."
+  (let (entries)
+    (save-excursion
+      (save-restriction
+        (widen)
+        (org-map-entries
+         (lambda ()
+           (when (dm-org-cycle-time--ticket)
+             (push (dm-org-cycle-time--effort-entry) entries))))))
+    (nreverse entries)))
+
+(defun dm-org-cycle-time--effort-row (entry)
+  "Return a display row for effort ENTRY."
+  (pcase-let ((`(,ticket ,plan ,no-ai ,actual ,mode ,complete) entry))
+    (list ticket
+          (or plan "-")
+          (or no-ai "-")
+          (if actual (org-duration-from-minutes actual) "-")
+          (if complete
+              (org-duration-from-minutes
+               (- actual (dm-org-cycle-time--duration-minutes plan)))
+            "-")
+          (if complete
+              (org-duration-from-minutes
+               (- (dm-org-cycle-time--duration-minutes no-ai) actual))
+            "-")
+          (or mode "-"))))
+
+(defun dm-org-cycle-time-effort-table (&optional entries)
+  "Return the ticket effort table for ENTRIES or the current Org buffer."
+  (let ((data (or entries (dm-org-cycle-time--effort-entries))))
+    (append '(("Ticket" "Plan" "No AI" "Clocked" "Plan error"
+              "No-AI gap" "AI mode")
+              hline)
+            (mapcar #'dm-org-cycle-time--effort-row data))))
+
+(defun dm-org-cycle-time--mode-table (entries)
+  "Return a mode summary table for complete ENTRIES, or nil."
+  (let (rows)
+    (dolist (mode '("none" "chat" "agent"))
+      (let* ((matching (seq-filter
+                        (lambda (entry)
+                          (and (nth 5 entry) (equal (nth 4 entry) mode)))
+                        entries))
+             (gaps (mapcar (lambda (entry)
+                             (- (dm-org-cycle-time--duration-minutes (nth 2 entry))
+                                (nth 3 entry)))
+                           matching)))
+        (when gaps
+          (push (list mode (length gaps)
+                      (org-duration-from-minutes
+                       (round (dm-org-cycle-time--median gaps))))
+                rows))))
+    (when rows
+      (append '(("AI mode" "Tickets" "Median no-AI gap") hline)
+              (nreverse rows)))))
 
 ;;;###autoload
 (defun org-dblock-write:cycle-time (_params)
@@ -183,13 +267,27 @@ Missing values count as zero."
   (insert (orgtbl-to-orgtbl (dm-org-cycle-time-table) nil))
   (org-table-align))
 
+;;;###autoload
+(defun org-dblock-write:ticket-effort (_params)
+  "Write the ticket effort table for a `#+BEGIN: ticket-effort' block."
+  (require 'org-table)
+  (let* ((entries (dm-org-cycle-time--effort-entries))
+         (modes (dm-org-cycle-time--mode-table entries)))
+    (insert (orgtbl-to-orgtbl (dm-org-cycle-time-effort-table entries) nil))
+    (org-table-align)
+    (when modes
+      (insert "\n")
+      (insert (orgtbl-to-orgtbl modes nil))
+      (org-table-align))))
+
 (defun dm-org-cycle-time--update-on-save ()
-  "Update `cycle-time' dynamic blocks in the current buffer."
+  "Update cycle-time and ticket-effort blocks in the current buffer."
   (when (save-excursion
           (save-restriction
             (widen)
             (goto-char (point-min))
-            (re-search-forward "^[ \t]*#\\+BEGIN: cycle-time\\b" nil t)))
+            (re-search-forward
+             "^[ \t]*#\\+BEGIN: \\(?:cycle-time\\|ticket-effort\\)\\b" nil t)))
     (org-update-all-dblocks)))
 
 (add-hook 'org-mode-hook
