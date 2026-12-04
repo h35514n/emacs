@@ -137,5 +137,50 @@
           (kill-buffer buf)))
       (delete-directory org-directory t))))
 
+(ert-deftest dm-org-capture-ticket-key-normalizes ()
+  (should (equal (dm-org-capture--ticket-key " 61500 ") "API-61500"))
+  (should (equal (dm-org-capture--ticket-key "api-7") "API-7"))
+  (should-error (dm-org-capture--ticket-key "fix it") :type 'user-error))
+
+(ert-deftest dm-org-capture-duration-validates ()
+  (should (equal (dm-org-capture--duration "2h") "2:00"))
+  (should (equal (dm-org-capture--duration "1:30") "1:30"))
+  (should-not (dm-org-capture--duration " "))
+  (should-error (dm-org-capture--duration "soon") :type 'user-error))
+
+(ert-deftest dm-org-capture-ticket-files-under-tickets ()
+  (let* ((org-directory (make-temp-file "worklog" t))
+         (file (expand-file-name "WORKLOG.org" org-directory))
+         (org-overriding-default-time (encode-time 0 0 12 4 12 2026))
+         (org-capture-templates org-capture-templates)
+         answers)
+    (unwind-protect
+        (cl-letf (((symbol-function 'read-string)
+                   (lambda (&rest _) (pop answers)))
+                  ((symbol-function 'completing-read)
+                   (lambda (_prompt _table &rest args) (nth 4 args))))
+          (with-temp-file file
+            (insert "#+TODO: TODO WIP | DONE\n* Tickets\n"
+                    "** DONE [[jira:API-1][API-1]]: Old\n* Activities\n"))
+          (setq answers '("61500" "Fix 50%a of it" "2h" "" "api-1"))
+          (org-capture nil "t")
+          (insert "notes")
+          (org-capture-finalize)
+          (with-temp-buffer
+            (insert-file-contents file)
+            (should (string-search
+                     (concat "** DONE [[jira:API-1][API-1]]: Old\n"
+                             "** TODO [[jira:API-61500][API-61500]]: Fix 50%a of it\n"
+                             ":PROPERTIES:\n:CREATED: 04/Dec/26\n:EFFORT: 2:00\n"
+                             ":AI_MODE: agent\n:DEFECT_OF: API-1\n:END:\nnotes\n"
+                             "* Activities")
+                     (buffer-string))))
+          (setq answers '("61500"))
+          (should-error (org-capture nil "t") :type 'user-error))
+      (when-let* ((buf (get-file-buffer file)))
+        (with-current-buffer buf (set-buffer-modified-p nil))
+        (kill-buffer buf))
+      (delete-directory org-directory t))))
+
 (provide 'dm-org-capture-tests)
 ;;; dm-org-capture-tests.el ends here

@@ -363,6 +363,8 @@ otherwise kill Emacs." t)
 With prefix argument PREVIOUS, capture it for the previous week.
 
 (fn &optional PREVIOUS)" t)
+(autoload 'dm-org-capture-ticket "dm-org-capture"
+"Capture a new ticket at the end of the worklog's Tickets." t)
 (autoload 'dm-org-capture-standup "dm-org-capture"
 "Capture a standup entry for today, or for the next workday with prefix TOMORROW.
 Friday and the weekend roll over to Monday.
@@ -370,7 +372,7 @@ Tomorrow's entry carries forward today's *Today* and *Blocked / Waiting*
 items.
 
 (fn &optional TOMORROW)" t)
-(register-definition-prefixes "dm-org-capture" '("dm-org-capture--"))
+(register-definition-prefixes "dm-org-capture" '("dm-org-capture-"))
 
 
 ;;; Generated autoloads from dm-org-hugo.el

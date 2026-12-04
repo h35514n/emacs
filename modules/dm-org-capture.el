@@ -7,6 +7,11 @@
 ;;; Code:
 
 (defvar org-overriding-default-time)
+(defvar org-dblock-start-re)
+(declare-function org-capture-get "org-capture" (prop &optional local))
+(declare-function org-update-dblock "org" ())
+(declare-function org-duration-to-minutes "org-duration" (duration &optional canonical))
+(declare-function org-duration-from-minutes "org-duration" (minutes &optional fmt canonical))
 
 (setq org-capture-templates
       '(("i" "Inbox"     entry (file+olp org-default-notes-file "Inbox")
@@ -65,6 +70,10 @@
          (function dm-org-capture--weekly-review)
          :unnarrowed t :jump-to-captured t
          :before-finalize dm-org-capture--update-captured-dblocks
+         :after-finalize dm-org-capture--save-target-buffer-h)
+
+        ("t" "Ticket" entry (file+headline "WORKLOG.org" "Tickets")
+         (function dm-org-capture--ticket)
          :after-finalize dm-org-capture--save-target-buffer-h)))
 
 (defun dm-org-capture--review-time ()
@@ -149,6 +158,91 @@ With prefix argument PREVIOUS, capture it for the previous week."
   (let ((org-overriding-default-time
          (and previous (time-subtract (current-time) (* 7 24 60 60)))))
     (org-capture nil "rw")))
+
+(defvar dm-org-capture-ticket-ai-modes '("agent" "chat" "none")
+  "Values offered for a ticket's AI_MODE property.  The first is the default.")
+
+(defun dm-org-capture--ticket-key (input)
+  "Return the ticket key for INPUT, such as \"API-123\" for \"123\".
+Signal a `user-error' when INPUT is not a ticket key."
+  (let ((key (upcase (string-trim input))))
+    (cond ((string-match-p "\\`[0-9]+\\'" key) (concat "API-" key))
+          ((string-match-p "\\`[A-Z][A-Z0-9]*-[0-9]+\\'" key) key)
+          (t (user-error "Not a ticket key: %s" input)))))
+
+(defun dm-org-capture--duration (input)
+  "Return INPUT as an H:MM duration, or nil when INPUT is blank.
+Signal a `user-error' when INPUT is not an Org duration."
+  (let ((value (string-trim input)))
+    (unless (string-empty-p value)
+      (require 'org-duration)
+      (let ((minutes (ignore-errors (org-duration-to-minutes value))))
+        (unless minutes
+          (user-error "Not a duration: %s" input))
+        (org-duration-from-minutes minutes 'h:mm)))))
+
+(defun dm-org-capture--read-duration (prompt)
+  "Read a duration with PROMPT until it is valid or blank."
+  (let (result done)
+    (while (not done)
+      (condition-case err
+          (setq result (dm-org-capture--duration (read-string prompt))
+                done t)
+        (user-error (message "%s" (error-message-string err)) (sit-for 1))))
+    result))
+
+(defun dm-org-capture--ticket-exists-p (key)
+  "Return non-nil when the worklog already has a heading for ticket KEY."
+  (let ((file (expand-file-name "WORKLOG.org" org-directory)))
+    (and (file-readable-p file)
+         (with-temp-buffer
+           (insert-file-contents file)
+           (re-search-forward
+            (concat "^\\*+ .*\\[" (regexp-quote key) "\\]\\]:") nil t)))))
+
+(defun dm-org-capture--ticket-entry (key title properties)
+  "Return a worklog ticket heading for KEY and TITLE with PROPERTIES.
+PROPERTIES is an alist of (NAME . VALUE); entries with a nil VALUE are
+left out."
+  (concat (format "** TODO [[jira:%s][%s]]: %s\n:PROPERTIES:\n" key key
+                  ;; Escape text that `org-capture-fill-template' would expand.
+                  (replace-regexp-in-string
+                   "%\\([][(:<^\\aAcfFikKlLntTuUx]\\)" "\\\\%\\1" title))
+          (mapconcat (pcase-lambda (`(,name . ,value))
+                       (if value (format ":%s: %s\n" name value) ""))
+                     properties "")
+          ":END:\n%?"))
+
+(defun dm-org-capture--ticket ()
+  "Return `org-capture' template string for a new worklog ticket.
+Prompt for the key, title, estimates, AI mode, and the ticket it fixes."
+  (let ((key (dm-org-capture--ticket-key (read-string "Ticket (API-): "))))
+    (when (dm-org-capture--ticket-exists-p key)
+      (user-error "Worklog already has %s" key))
+    (let* ((title (read-string (format "%s title: " key)))
+           (effort (dm-org-capture--read-duration "Effort (H:MM, blank to skip): "))
+           (no-ai (dm-org-capture--read-duration
+                   "No-AI effort (H:MM, blank to skip): "))
+           (mode (completing-read
+                  "AI mode: " dm-org-capture-ticket-ai-modes nil t nil nil
+                  (car dm-org-capture-ticket-ai-modes)))
+           (defect (string-trim (read-string "Defect of (blank if none): "))))
+      (dm-org-capture--ticket-entry
+       key title
+       `(("CREATED" . ,(let ((system-time-locale "C"))
+                         (format-time-string "%d/%b/%y"
+                                             org-overriding-default-time)))
+         ("EFFORT" . ,effort)
+         ("NO_AI_EFFORT" . ,no-ai)
+         ("AI_MODE" . ,mode)
+         ("DEFECT_OF" . ,(unless (string-empty-p defect)
+                           (dm-org-capture--ticket-key defect))))))))
+
+;;;###autoload
+(defun dm-org-capture-ticket ()
+  "Capture a new ticket at the end of the worklog's Tickets."
+  (interactive)
+  (org-capture nil "t"))
 
 (defun dm-org-capture--standup-section (text date)
   "Return the body of the day entry for DATE in TEXT, or nil.
