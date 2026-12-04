@@ -536,6 +536,22 @@ If PULL-WARNING is non-nil, display it in the echo area after rendering.
 
 (fn &optional PULL-WARNING)")
 (register-definition-prefixes "dm-org-morning-agenda" '("dm-org-morning-agenda-"))
+
+
+;;; Generated autoloads from dm-org-clock.el
+
+(autoload 'dm-org-clock-in-select "dm-org-clock"
+"Clock in on a worklog ticket or activity chosen by completion.
+Input that matches no candidate becomes a new heading under an
+Activities category, chosen next, and the clock starts there." t)
+(autoload 'dm-org-clock-in-here "dm-org-clock"
+"Clock in on the agenda item or Org heading at point." t)
+(autoload 'dm-org-clock-out "dm-org-clock"
+"Clock out of the running clock and save its file." t)
+(autoload 'dm-org-clock-toggle "dm-org-clock"
+"Clock out if a clock is running, else resume the last clocked task.
+With no live clock history, choose a task with `dm-org-clock-in-select'." t)
+(register-definition-prefixes "dm-org-clock" '("dm-org-clock-"))
 
 ;;; End of scraped data
 

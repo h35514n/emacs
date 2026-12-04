@@ -36,6 +36,7 @@
 (require 'dm-org)
 (require 'dm-org-hugo)
 (require 'dm-org-capture)
+(require 'dm-org-clock)
 (require 'dm-org-repeat-days)
 (require 'dm-org-markdown)
 (require 'dm-org-agenda-capacity)

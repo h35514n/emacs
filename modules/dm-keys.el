@@ -86,6 +86,18 @@
     "m d"   '(bookmark-delete :which-key "delete")
     "m RET" '(bookmark-set    :which-key "set")
 
+    ;; Clock
+    "c"   '(:ignore t              :which-key "clock")
+    "c c" '(dm-org-clock-toggle    :which-key "out, or resume last")
+    "c i" '(dm-org-clock-in-select :which-key "in (choose)")
+    "c I" '(dm-org-clock-in-here   :which-key "in here")
+    "c o" '(dm-org-clock-out       :which-key "out")
+    "c l" '(org-clock-in-last      :which-key "resume last")
+    "c g" '(org-clock-goto         :which-key "go to clock")
+    "c x" '(org-clock-cancel       :which-key "cancel")
+    "c r" '(org-resolve-clocks     :which-key "resolve")
+    "c d" '(org-clock-display      :which-key "display times")
+
     ;; Org
     "o"   '(:ignore t                        :which-key "org")
     "o a" '(org-agenda                       :which-key "agenda")
