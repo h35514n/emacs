@@ -182,5 +182,79 @@
         (kill-buffer buf))
       (delete-directory org-directory t))))
 
+(defconst dm-org-capture-tests--worklog
+  "#+TODO: TODO WIP | DONE
+* Tickets
+** WIP [[https://jira.example/browse/API-1][API-1]]: Thing
+*** Write specs
+:LOGBOOK:
+CLOCK: [2026-12-03 Thu 09:00]--[2026-12-03 Thu 10:00] =>  1:00
+:END:
+** TODO [[jira:API-2][API-2]]: Earlier
+:LOGBOOK:
+CLOCK: [2026-12-01 Tue 09:00]--[2026-12-01 Tue 10:00] =>  1:00
+:END:
+* Activities
+** Meetings
+*** Standup
+:LOGBOOK:
+CLOCK: [2026-12-03 Thu 09:00]--[2026-12-03 Thu 09:15] =>  0:15
+:END:
+** Support and reviews
+*** Review PR 9
+:LOGBOOK:
+CLOCK: [2026-12-03 Thu 11:00]--[2026-12-03 Thu 11:30] =>  0:30
+:END:
+** Other work
+:LOGBOOK:
+CLOCK: [2026-12-04 Fri 09:00]--[2026-12-04 Fri 10:00] =>  1:00
+:END:
+"
+  "Worklog with clocks on tickets and activities.")
+
+(defmacro dm-org-capture-tests--with-org-files (files &rest body)
+  "Run BODY with `org-directory' in a temp dir holding FILES.
+FILES is an alist of (NAME . CONTENTS)."
+  (declare (indent 1))
+  `(let ((org-directory (make-temp-file "org" t)))
+     (unwind-protect
+         (progn
+           (dolist (file ,files)
+             (with-temp-file (expand-file-name (car file) org-directory)
+               (insert (cdr file))))
+           ,@body)
+       (delete-directory org-directory t))))
+
+(ert-deftest dm-org-capture-standup-clocked-items ()
+  (dm-org-capture-tests--with-org-files
+      `(("WORKLOG.org" . ,dm-org-capture-tests--worklog))
+    (should (equal (dm-org-capture--standup-clocked "2026-12-03" "2026-12-04")
+                   '(("API-1" . "- [[jira:API-1][API-1]] Thing")
+                     ("Review PR 9" . "- Review PR 9"))))
+    (let ((dm-org-capture-standup-clock-exclude nil))
+      (should (assoc "Standup" (dm-org-capture--standup-clocked
+                                "2026-12-03" "2026-12-04"))))))
+
+(ert-deftest dm-org-capture-standup-adds-clocked-items ()
+  (dm-org-capture-tests--with-org-files
+      `(("WORKLOG.org" . ,dm-org-capture-tests--worklog)
+        ("STANDUP.org" . ,(concat "*** 2026-12-03 Thursday\n*Today*:\n"
+                                  "- [[jira:API-1][API-1]] planned\n"
+                                  "*Blocked / Waiting*:\n- \n")))
+    (let ((org-overriding-default-time (encode-time 0 0 12 4 12 2026)))
+      (should (equal (dm-org-capture--standup)
+                     (concat "*Thursday*:\n- [[jira:API-1][API-1]] planned\n"
+                             "- Review PR 9\n*Today*:\n- %?\n"
+                             "*Blocked / Waiting*:\n- \n"))))))
+
+(ert-deftest dm-org-capture-standup-clocked-without-previous-entry ()
+  (should (equal (dm-org-capture--previous-workday "2026-11-30") "2026-11-27"))
+  (dm-org-capture-tests--with-org-files
+      `(("WORKLOG.org" . ,dm-org-capture-tests--worklog))
+    (let ((org-overriding-default-time (encode-time 0 0 12 4 12 2026)))
+      (should (string-prefix-p
+               "*Yesterday*:\n- [[jira:API-1][API-1]] Thing\n- Review PR 9\n"
+               (dm-org-capture--standup))))))
+
 (provide 'dm-org-capture-tests)
 ;;; dm-org-capture-tests.el ends here

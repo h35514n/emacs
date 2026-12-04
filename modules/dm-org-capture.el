@@ -6,12 +6,18 @@
 
 ;;; Code:
 
+(require 'seq)
+(require 'subr-x)
+
 (defvar org-overriding-default-time)
+(defvar org-directory)
 (defvar org-dblock-start-re)
 (declare-function org-capture-get "org-capture" (prop &optional local))
 (declare-function org-update-dblock "org" ())
 (declare-function org-duration-to-minutes "org-duration" (duration &optional canonical))
 (declare-function org-duration-from-minutes "org-duration" (minutes &optional fmt canonical))
+(declare-function org-get-outline-path "org" (&optional with-self use-cache))
+(declare-function outline-next-heading "outline" ())
 
 (setq org-capture-templates
       '(("i" "Inbox"     entry (file+olp org-default-notes-file "Inbox")
@@ -79,6 +85,10 @@
 (defun dm-org-capture--review-time ()
   "Return the time that a review capture is for."
   (or org-overriding-default-time (current-time)))
+
+(defun dm-org-capture--escape (text)
+  "Return TEXT with the placeholders `org-capture-fill-template' expands escaped."
+  (replace-regexp-in-string "%\\([][(:<^\\aAcfFikKlLntTuUx]\\)" "\\\\%\\1" text))
 
 (defun dm-org-capture--iso-week (time)
   "Return the ISO week of TIME as a \"YYYY-Www\" string."
@@ -205,9 +215,7 @@ Signal a `user-error' when INPUT is not an Org duration."
 PROPERTIES is an alist of (NAME . VALUE); entries with a nil VALUE are
 left out."
   (concat (format "** TODO [[jira:%s][%s]]: %s\n:PROPERTIES:\n" key key
-                  ;; Escape text that `org-capture-fill-template' would expand.
-                  (replace-regexp-in-string
-                   "%\\([][(:<^\\aAcfFikKlLntTuUx]\\)" "\\\\%\\1" title))
+                  (dm-org-capture--escape title))
           (mapconcat (pcase-lambda (`(,name . ,value))
                        (if value (format ":%s: %s\n" name value) ""))
                      properties "")
@@ -292,10 +300,102 @@ day has any items."
   "Return the `*Blocked / Waiting*:' items from the latest day before TODAY."
   (dm-org-capture--standup-previous-items text today "Blocked / Waiting"))
 
+(defcustom dm-org-capture-standup-clock-exclude '("Meetings" "Admin")
+  "Worklog activity categories that the standup leaves out.
+Each is the name of a heading directly under the worklog's Activities."
+  :type '(repeat string)
+  :group 'org-capture)
+
+(defun dm-org-capture--previous-workday (date)
+  "Return the weekday before DATE, a \"YYYY-MM-DD\" string, in that format."
+  (pcase-let* ((`(,y ,m ,d) (mapcar #'string-to-number (split-string date "-")))
+               (time (encode-time 0 0 12 d m y))
+               (days (pcase (string-to-number (format-time-string "%u" time))
+                       (1 3) (7 2) (_ 1))))
+    (format-time-string "%F" (time-subtract time (* days 24 60 60)))))
+
+(defun dm-org-capture--worklog-text ()
+  "Return the worklog's text, unsaved changes included, or nil."
+  (let ((file (expand-file-name "WORKLOG.org" org-directory)))
+    (if-let* ((buffer (find-buffer-visiting file)))
+        (with-current-buffer buffer
+          (save-restriction
+            (widen)
+            (buffer-substring-no-properties (point-min) (point-max))))
+      (when (file-readable-p file)
+        (with-temp-buffer
+          (insert-file-contents file)
+          (buffer-string))))))
+
+(defun dm-org-capture--clocked-p (start end)
+  "Return non-nil when the entry at point has a clock starting in [START, END).
+START and END are \"YYYY-MM-DD\" strings."
+  (let ((limit (save-excursion (outline-next-heading) (point)))
+        found)
+    (save-excursion
+      (while (and (not found)
+                  (re-search-forward
+                   "^[ \t]*CLOCK: \\[\\([0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}\\)"
+                   limit t))
+        (let ((date (match-string 1)))
+          (setq found (and (not (string< date start)) (string< date end))))))
+    found))
+
+(defun dm-org-capture--standup-clocked (start end)
+  "Return standup items for worklog headings clocked from START to END.
+START is included and END is not; both are \"YYYY-MM-DD\" strings.
+Clocks on a ticket's child headings count for the ticket.  An activity
+shows its own heading.  Categories in
+`dm-org-capture-standup-clock-exclude' are left out.  Each item is
+\(KEY . LINE), where KEY is the ticket ID or activity text."
+  (when-let* ((text (dm-org-capture--worklog-text)))
+    (with-temp-buffer
+      (insert text)
+      (delay-mode-hooks (org-mode))
+      (let (items)
+        (org-map-entries
+         (lambda ()
+           (when (dm-org-capture--clocked-p start end)
+             (let ((path (org-get-outline-path t)))
+               (pcase path
+                 (`("Tickets" ,ticket . ,_)
+                  (when (string-match
+                         "\\`\\([A-Z][A-Z0-9]*-[0-9]+\\):?[ \t]*\\(.*\\)" ticket)
+                    (let ((key (match-string 1 ticket))
+                          (title (match-string 2 ticket)))
+                      (push (cons key (format "- [[jira:%s][%s]] %s" key key title))
+                            items))))
+                 (`("Activities" ,category . ,_)
+                  (unless (member category dm-org-capture-standup-clock-exclude)
+                    (let ((heading (car (last path))))
+                      (push (cons heading (concat "- " heading)) items)))))))))
+        (seq-uniq (nreverse items)
+                  (lambda (a b) (equal (car a) (car b))))))))
+
+(defun dm-org-capture--standup-done (text today)
+  "Return the done items for the standup entry dated TODAY.
+TEXT is the contents of STANDUP.org.  The items are the previous entry's
+*Today* items, then worklog headings clocked since that entry and not
+named in those items.  Return nil when there are none."
+  (let* ((prev (dm-org-capture--standup-previous-date text today))
+         (copied (dm-org-capture--standup-previous-today text today))
+         (clocked (seq-remove
+                   (lambda (item)
+                     (and copied
+                          (string-match-p (concat (regexp-quote (car item))
+                                                  "\\(?:[^0-9]\\|\\'\\)")
+                                          copied)))
+                   (dm-org-capture--standup-clocked
+                    (or prev (dm-org-capture--previous-workday today)) today))))
+    (when (or copied clocked)
+      (dm-org-capture--escape
+       (string-join (delq nil (cons copied (mapcar #'cdr clocked))) "\n")))))
+
 (defun dm-org-capture--standup ()
   "Return `org-capture' template string for today's standup entry.
-Prefill a section named for the previous entry's weekday from the previous entry's *Today* items and carry
-over its *Blocked / Waiting* items."
+Prefill a section named for the previous entry's weekday with that entry's
+*Today* items and the worklog headings clocked since then.  Carry over its
+*Blocked / Waiting* items."
   (let* ((file (expand-file-name "STANDUP.org" org-directory))
          (text (if (file-readable-p file)
                    (with-temp-buffer (insert-file-contents file) (buffer-string))
@@ -309,7 +409,7 @@ over its *Blocked / Waiting* items."
                 (dm-org-capture--standup-day-name prev)
               "Yesterday")
             "*:\n"
-            (or (dm-org-capture--standup-previous-today text today) "- ")
+            (or (dm-org-capture--standup-done text today) "- ")
             "\n*Today*:\n- %?\n*Blocked / Waiting*:\n"
             (or (dm-org-capture--standup-previous-blocked text today) "- ")
             "\n")))
