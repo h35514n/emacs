@@ -358,6 +358,8 @@ otherwise kill Emacs." t)
 
 ;;; Generated autoloads from dm-org-capture.el
 
+(autoload 'dm-org-capture-weekly-review "dm-org-capture"
+"Capture a Weekly review heading for the current ISO week." t)
 (autoload 'dm-org-capture-standup "dm-org-capture"
 "Capture a standup entry for today, or for the next workday with prefix TOMORROW.
 Friday and the weekend roll over to Monday.

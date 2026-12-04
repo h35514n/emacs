@@ -57,7 +57,79 @@
         ("u" "Standup" plain (file+olp+datetree "STANDUP.org")
          (function dm-org-capture--standup)
          :tree-type week :unnarrowed t :jump-to-captured t
+         :after-finalize dm-org-capture--save-target-buffer-h)
+
+        ("r" "Review")
+
+        ("rw" "Weekly" plain (function dm-org-capture--weekly-review-location)
+         (function dm-org-capture--weekly-review)
+         :unnarrowed t :jump-to-captured t
          :after-finalize dm-org-capture--save-target-buffer-h)))
+
+(defun dm-org-capture--review-time ()
+  "Return the time that a review capture is for."
+  (or org-overriding-default-time (current-time)))
+
+(defun dm-org-capture--iso-week (time)
+  "Return the ISO week of TIME as a \"YYYY-Www\" string."
+  (format-time-string "%G-W%V" time))
+
+(defun dm-org-capture--goto-week-heading (time)
+  "Move point to the ISO week heading for TIME in the current buffer.
+Create the year and week headings when missing, without creating a day."
+  (let ((year (format-time-string "%G" time))
+        (week (dm-org-capture--iso-week time)))
+    (goto-char (point-min))
+    (unless (re-search-forward
+             (format "^\\*\\* %s\\(?:[ \t]\\|$\\)" (regexp-quote week)) nil t)
+      (goto-char (point-min))
+      (if (re-search-forward (format "^\\* %s[ \t]*$" (regexp-quote year)) nil t)
+          (progn (org-end-of-subtree t t)
+                 (unless (bolp) (insert "\n")))
+        (goto-char (point-max))
+        (unless (bolp) (insert "\n"))
+        (insert "* " year "\n"))
+      (insert "** " week "\n")
+      (forward-line -1))
+    (org-back-to-heading t)))
+
+(defun dm-org-capture--weekly-review-location ()
+  "Visit STANDUP.org with point at the end of the current ISO week's tree.
+Create the week heading if needed.  Signal a `user-error' when the week
+already has a Weekly review heading."
+  (set-buffer (org-capture-target-buffer
+               (expand-file-name "STANDUP.org" org-directory)))
+  (widen)
+  (let ((time (dm-org-capture--review-time)))
+    (dm-org-capture--goto-week-heading time)
+    (when (save-excursion
+            (let ((start (point)))
+              (org-end-of-subtree t t)
+              (goto-char start)
+              (re-search-forward "^\\*\\*\\* Weekly review$"
+                                 (save-excursion (org-end-of-subtree t t)) t)))
+      (user-error "Weekly review for %s already exists"
+                  (dm-org-capture--iso-week time)))
+    (org-end-of-subtree t t)
+    (unless (bolp) (insert "\n"))
+    (org-capture-put :insert-here t)))
+
+(defun dm-org-capture--weekly-review ()
+  "Return `org-capture' template string for the current week's review."
+  (concat "*** Weekly review\n"
+          "#+BEGIN: clocktable :scope agenda :block "
+          (dm-org-capture--iso-week (dm-org-capture--review-time))
+          " :match \"work\" :maxlevel 3 :fileskip0 t\n"
+          "#+END:\n"
+          "- Tickets completed: %?\n"
+          "- Review wait:\n"
+          "- Rework / defects:\n"))
+
+;;;###autoload
+(defun dm-org-capture-weekly-review ()
+  "Capture a Weekly review heading for the current ISO week."
+  (interactive)
+  (org-capture nil "rw"))
 
 (defun dm-org-capture--standup-section (text date)
   "Return the body of the day entry for DATE in TEXT, or nil.

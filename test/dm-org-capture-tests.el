@@ -75,5 +75,41 @@
 (ert-deftest dm-org-capture-standup-template-registered ()
   (should (assoc "u" org-capture-templates)))
 
+(ert-deftest dm-org-capture-weekly-review-template-registered ()
+  (should (assoc "r" org-capture-templates))
+  (should (assoc "rw" org-capture-templates)))
+
+(ert-deftest dm-org-capture-weekly-review-names-current-week ()
+  (let ((org-overriding-default-time (encode-time 0 0 12 4 12 2026)))
+    (should (string-match-p
+             "^#\\+BEGIN: clocktable :scope agenda :block 2026-W49 "
+             (dm-org-capture--weekly-review)))))
+
+(ert-deftest dm-org-capture-weekly-review-files-under-week ()
+  (let* ((org-directory (make-temp-file "standup" t))
+         (file (expand-file-name "STANDUP.org" org-directory))
+         (org-overriding-default-time (encode-time 0 0 12 4 12 2026))
+         (org-capture-templates org-capture-templates))
+    (unwind-protect
+        (progn
+          (with-temp-file file
+            (insert "* 2026\n** 2026-W49\n*** 2026-12-03 Thursday\n*Today*:\n- a\n"
+                    "** 2026-W50\n*** 2026-12-07 Monday\n"))
+          (org-capture nil "rw")
+          (insert "3")
+          (org-capture-finalize)
+          (with-temp-buffer
+            (insert-file-contents file)
+            (should (string-match-p
+                     (concat "- a\n\\*\\*\\* Weekly review\n#\\+BEGIN: clocktable"
+                             ".*:block 2026-W49.*\n#\\+END:\n- Tickets completed: 3\n"
+                             "- Review wait:\n- Rework / defects:\n\\*\\* 2026-W50")
+                     (buffer-string))))
+          (should-error (org-capture nil "rw") :type 'user-error))
+      (when-let* ((buf (get-file-buffer file)))
+        (with-current-buffer buf (set-buffer-modified-p nil))
+        (kill-buffer buf))
+      (delete-directory org-directory t))))
+
 (provide 'dm-org-capture-tests)
 ;;; dm-org-capture-tests.el ends here
