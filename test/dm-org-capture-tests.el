@@ -7,11 +7,13 @@
 ;;; Code:
 
 (require 'ert)
+(require 'cl-lib)
 (require 'subr-x)
 (defvar org-capture-templates)
 (defvar org-directory)
 (defvar org-overriding-default-time)
 (require 'dm-org-capture)
+(require 'dm-org-cycle-time)
 
 (defconst dm-org-capture-tests--standup
   "* 2026
@@ -80,35 +82,59 @@
   (should (assoc "rw" org-capture-templates)))
 
 (ert-deftest dm-org-capture-weekly-review-names-current-week ()
-  (let ((org-overriding-default-time (encode-time 0 0 12 4 12 2026)))
+  (let* ((org-overriding-default-time (encode-time 0 0 12 4 12 2026))
+         (template (dm-org-capture--weekly-review)))
+    (should (string-match-p "^#\\+BEGIN: weekly-review :week 2026-W49$" template))
     (should (string-match-p
-             "^#\\+BEGIN: clocktable :scope agenda :block 2026-W49 "
-             (dm-org-capture--weekly-review)))))
+             "^#\\+BEGIN: clocktable :scope (\"WORKLOG.org\") :block 2026-W49 "
+             template))))
+
+(ert-deftest dm-org-capture-weekly-review-prefix-targets-previous-week ()
+  (let (captured)
+    (cl-letf (((symbol-function 'org-capture)
+               (lambda (&rest _) (setq captured (dm-org-capture--review-time)))))
+      (dm-org-capture-weekly-review '(4)))
+    (should (equal (dm-org-capture--iso-week captured)
+                   (dm-org-capture--iso-week
+                    (time-subtract nil (* 7 24 60 60)))))))
 
 (ert-deftest dm-org-capture-weekly-review-files-under-week ()
   (let* ((org-directory (make-temp-file "standup" t))
          (file (expand-file-name "STANDUP.org" org-directory))
+         (worklog (expand-file-name "WORKLOG.org" org-directory))
          (org-overriding-default-time (encode-time 0 0 12 4 12 2026))
          (org-capture-templates org-capture-templates))
     (unwind-protect
         (progn
+          (with-temp-file worklog
+            (insert "#+TODO: TODO WIP IN_REVIEW APPROVED | DONE\n* Tickets\n"
+                    "** DONE [[jira:API-1][API-1]]: Thing\n:LOGBOOK:\n"
+                    "- State \"DONE\"       from \"WIP\"        [2026-12-02 Wed 10:00]\n"
+                    "CLOCK: [2026-12-02 Wed 08:00]--[2026-12-02 Wed 09:30] =>  1:30\n"
+                    ":END:\n"))
           (with-temp-file file
             (insert "* 2026\n** 2026-W49\n*** 2026-12-03 Thursday\n*Today*:\n- a\n"
                     "** 2026-W50\n*** 2026-12-07 Monday\n"))
           (org-capture nil "rw")
-          (insert "3")
+          (insert "quiet week")
           (org-capture-finalize)
           (with-temp-buffer
             (insert-file-contents file)
             (should (string-match-p
-                     (concat "- a\n\\*\\*\\* Weekly review\n#\\+BEGIN: clocktable"
-                             ".*:block 2026-W49.*\n#\\+END:\n- Tickets completed: 3\n"
-                             "- Review wait:\n- Rework / defects:\n\\*\\* 2026-W50")
-                     (buffer-string))))
+                     (concat "- a\n\\*\\*\\* Weekly review\n"
+                             "#\\+BEGIN: weekly-review :week 2026-W49\n"
+                             "- Completed: 1 (API-1)\n\\(?:- .*\n\\)*#\\+END:\n"
+                             "#\\+BEGIN: clocktable .*:block 2026-W49.*\n"
+                             "\\(?:.*\n\\)*?#\\+END:\n"
+                             "- Notes: quiet week\n\\*\\* 2026-W50")
+                     (buffer-string)))
+            (should (string-match-p "| \\*Total time\\* +| \\*1:30\\* |"
+                                    (buffer-string))))
           (should-error (org-capture nil "rw") :type 'user-error))
-      (when-let* ((buf (get-file-buffer file)))
-        (with-current-buffer buf (set-buffer-modified-p nil))
-        (kill-buffer buf))
+      (dolist (path (list file worklog))
+        (when-let* ((buf (get-file-buffer path)))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf)))
       (delete-directory org-directory t))))
 
 (provide 'dm-org-capture-tests)

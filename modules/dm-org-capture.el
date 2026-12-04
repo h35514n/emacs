@@ -64,6 +64,7 @@
         ("rw" "Weekly" plain (function dm-org-capture--weekly-review-location)
          (function dm-org-capture--weekly-review)
          :unnarrowed t :jump-to-captured t
+         :before-finalize dm-org-capture--update-captured-dblocks
          :after-finalize dm-org-capture--save-target-buffer-h)))
 
 (defun dm-org-capture--review-time ()
@@ -115,21 +116,39 @@ already has a Weekly review heading."
     (org-capture-put :insert-here t)))
 
 (defun dm-org-capture--weekly-review ()
-  "Return `org-capture' template string for the current week's review."
-  (concat "*** Weekly review\n"
-          "#+BEGIN: clocktable :scope agenda :block "
-          (dm-org-capture--iso-week (dm-org-capture--review-time))
-          " :match \"work\" :maxlevel 3 :fileskip0 t\n"
-          "#+END:\n"
-          "- Tickets completed: %?\n"
-          "- Review wait:\n"
-          "- Rework / defects:\n"))
+  "Return `org-capture' template string for the week's review.
+The review has a weekly-review block with the week's ticket measures and a
+clock table for the worklog.  Both fill in when the capture is finalized."
+  (let ((week (dm-org-capture--iso-week (dm-org-capture--review-time))))
+    (concat "*** Weekly review\n"
+            "#+BEGIN: weekly-review :week " week "\n"
+            "#+END:\n"
+            "#+BEGIN: clocktable :scope (\"WORKLOG.org\") :block " week
+            " :maxlevel 3 :hidefiles t\n"
+            "#+END:\n"
+            "- Notes: %?\n")))
+
+(defun dm-org-capture--update-captured-dblocks ()
+  "Update the dynamic blocks in the entry being captured.
+Intended for use as :before-finalize in `org-capture-templates'."
+  (let ((beg (org-capture-get :begin-marker 'local))
+        (end (org-capture-get :end-marker 'local)))
+    (when (and beg end)
+      (save-excursion
+        (goto-char beg)
+        (while (re-search-forward org-dblock-start-re end t)
+          (goto-char (match-beginning 0))
+          (org-update-dblock)
+          (forward-line 1))))))
 
 ;;;###autoload
-(defun dm-org-capture-weekly-review ()
-  "Capture a Weekly review heading for the current ISO week."
-  (interactive)
-  (org-capture nil "rw"))
+(defun dm-org-capture-weekly-review (&optional previous)
+  "Capture a Weekly review heading for the current ISO week.
+With prefix argument PREVIOUS, capture it for the previous week."
+  (interactive "P")
+  (let ((org-overriding-default-time
+         (and previous (time-subtract (current-time) (* 7 24 60 60)))))
+    (org-capture nil "rw")))
 
 (defun dm-org-capture--standup-section (text date)
   "Return the body of the day entry for DATE in TEXT, or nil.
