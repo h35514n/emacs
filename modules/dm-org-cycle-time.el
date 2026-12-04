@@ -89,6 +89,31 @@ Count includes FROM and excludes TO.  Reversed dates give a negative count."
         (dm-org-cycle-time--short-date done)
         (dm-org-cycle-time--weekdays started (or done approved))))
 
+(defun dm-org-cycle-time--column-average (rows col)
+  "Return the mean of numeric values in column COL of ROWS, or \"-\"."
+  (let ((sum 0)
+        (count 0))
+    (dolist (row rows)
+      (let ((val (nth col row)))
+        (when (numberp val)
+          (setq sum (+ sum val)
+                count (1+ count)))))
+    (if (zerop count)
+        "-"
+      (format "%.1f" (/ (float sum) count)))))
+
+(defun dm-org-cycle-time--average-row (rows)
+  "Return a footer row with averages for the numeric columns of ROWS."
+  (list "Avg"
+        ""
+        (dm-org-cycle-time--column-average rows 2)
+        ""
+        (dm-org-cycle-time--column-average rows 4)
+        ""
+        (dm-org-cycle-time--column-average rows 6)
+        ""
+        (dm-org-cycle-time--column-average rows 8)))
+
 (defun dm-org-cycle-time-table ()
   "Return the cycle-time table for the current Org buffer."
   (let (rows)
@@ -106,10 +131,13 @@ Count includes FROM and excludes TO.  Reversed dates give a negative count."
                    (push (dm-org-cycle-time--row
                           ticket started reviewed approved done)
                          rows)))))))))
-    (append '(("Ticket" "Started" "WIP" "In review" "PR" "Approved" "To done" "Done"
-                "Total")
-              hline)
-            (nreverse rows))))
+    (let ((data (nreverse rows)))
+      (append '(("Ticket" "Started" "WIP" "In review" "PR" "Approved" "To done" "Done"
+                  "Total")
+                hline)
+              data
+              (when data
+                (list 'hline (dm-org-cycle-time--average-row data)))))))
 
 ;;;###autoload
 (defun org-dblock-write:cycle-time (_params)
