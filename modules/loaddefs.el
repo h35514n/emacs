@@ -521,6 +521,20 @@ Every list is followed by a blank line.  ABBREVS is an alist of
 (fn PARAMS)")
 (register-definition-prefixes "dm-org-cycle-time" '("dm-org-cycle-time-"))
 
+
+
+;;; Generated autoloads from dm-org-morning-agenda.el
+
+(autoload 'dm-org-morning-agenda "dm-org-morning-agenda"
+"Register PID, reconcile Org files, open the agenda, and focus the frame.
+If PULL-WARNING is non-nil, display it in the echo area after rendering.
+
+(fn &optional PULL-WARNING)" t)
+(autoload 'dm-org-morning-agenda-on-startup "dm-org-morning-agenda"
+"Schedule `dm-org-morning-agenda' after startup and `tabspaces-mode' finish.
+
+(fn &optional PULL-WARNING)")
+(register-definition-prefixes "dm-org-morning-agenda" '("dm-org-morning-agenda-"))
 
 ;;; End of scraped data
 
