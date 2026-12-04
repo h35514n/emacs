@@ -11,6 +11,11 @@
   "Return the absolute path to the file in `org-directory' named NAME.org."
   (expand-file-name (format "%s.org" name) org-directory))
 
+(defun dm-org-clock-in-switch-state (state)
+  "Return \"WIP\" when clocking in on a heading in STATE \"TODO\", else nil.
+Other states, such as IN_REVIEW or APPROVED, are left alone."
+  (when (equal state "TODO") "WIP"))
+
 ;; Set these paths before Org loads. ORG_HOME is exported by env/setup.sh.
 (setq org-directory (or (getenv "ORG_HOME") (expand-file-name "~/Org"))
       org-agenda-files (expand-file-name ".agenda-files.el" org-directory)
@@ -57,6 +62,8 @@
   (org-list-use-circular-motion t)
   (org-log-done 'time)
   (org-log-into-drawer t)
+  (org-clock-in-switch-to-state #'dm-org-clock-in-switch-state)
+  (org-clock-out-when-done t)
   (org-outline-path-complete-in-steps nil)
   (org-pretty-entities nil)
   (org-priority-highest ?A)
