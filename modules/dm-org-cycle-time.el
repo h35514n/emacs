@@ -6,7 +6,7 @@
 ;; whose title starts with a ticket ID (`API-123:'), the LOGBOOK state-change
 ;; lines give three milestones: the first WIP, the first IN_REVIEW, the
 ;; latest APPROVED and the latest DONE.  The table shows weekdays between
-;; them.
+;; them and the heading's EFFORT estimate.
 ;;
 ;; The ticket ID is read from the heading as displayed, so a heading whose
 ;; label is an Org link (`[[jira:API-1][API-1]]: Title') matches like a plain
@@ -19,6 +19,7 @@
 ;;; Code:
 
 (require 'org)
+(require 'org-duration)
 (require 'subr-x)
 
 (defconst dm-org-cycle-time--ticket-regexp "\\`\\(API-[0-9]+\\):"
@@ -77,17 +78,16 @@ Count includes FROM and excludes TO.  Reversed dates give a negative count."
   "Format ISO DATE as MM/DD, or \"-\" when DATE is nil."
   (if date (subst-char-in-string ?- ?/ (substring date 5)) "-"))
 
-(defun dm-org-cycle-time--row (ticket started reviewed approved done)
-  "Return a table row for TICKET from its milestone dates."
+(defun dm-org-cycle-time--row (ticket started reviewed approved done effort)
+  "Return a table row for TICKET from its milestone dates and EFFORT."
   (list ticket
         (dm-org-cycle-time--short-date started)
         (dm-org-cycle-time--weekdays started reviewed)
-        (dm-org-cycle-time--short-date reviewed)
         (dm-org-cycle-time--weekdays reviewed approved)
-        (dm-org-cycle-time--short-date approved)
         (dm-org-cycle-time--weekdays approved done)
         (dm-org-cycle-time--short-date done)
-        (dm-org-cycle-time--weekdays started (or done approved))))
+        (dm-org-cycle-time--weekdays started (or done approved))
+        (or effort "-")))
 
 (defun dm-org-cycle-time--column-average (rows col)
   "Return the mean of numeric values in column COL of ROWS, or \"-\"."
@@ -102,17 +102,51 @@ Count includes FROM and excludes TO.  Reversed dates give a negative count."
         "-"
       (format "%.1f" (/ (float sum) count)))))
 
-(defun dm-org-cycle-time--average-row (rows)
-  "Return a footer row with averages for the numeric columns of ROWS."
+(defun dm-org-cycle-time--column-sum (rows col)
+  "Return the sum of numeric values in column COL of ROWS.
+Missing values count as zero."
+  (let ((sum 0))
+    (dolist (row rows)
+      (let ((val (nth col row)))
+        (when (numberp val)
+          (setq sum (+ sum val)))))
+    sum))
+
+(defun dm-org-cycle-time--estimate-stats (rows)
+  "Return (SUM . COUNT) of EFFORT minutes in ROWS."
+  (let ((sum 0)
+        (count 0))
+    (dolist (row rows)
+      (let ((effort (nth 7 row)))
+        (unless (equal effort "-")
+          (setq sum (+ sum (org-duration-to-minutes effort))
+                count (1+ count)))))
+    (cons sum count)))
+
+(defun dm-org-cycle-time--average-row (rows estimate-stats)
+  "Return a footer row with averages for ROWS and ESTIMATE-STATS."
   (list "Avg"
         ""
         (dm-org-cycle-time--column-average rows 2)
-        ""
+        (dm-org-cycle-time--column-average rows 3)
         (dm-org-cycle-time--column-average rows 4)
         ""
         (dm-org-cycle-time--column-average rows 6)
+        (if (zerop (cdr estimate-stats))
+            "-"
+          (org-duration-from-minutes
+           (round (/ (float (car estimate-stats)) (cdr estimate-stats)))))))
+
+(defun dm-org-cycle-time--sum-row (rows estimate-stats)
+  "Return a footer row with totals for ROWS and ESTIMATE-STATS."
+  (list "Sum"
         ""
-        (dm-org-cycle-time--column-average rows 8)))
+        (dm-org-cycle-time--column-sum rows 2)
+        (dm-org-cycle-time--column-sum rows 3)
+        (dm-org-cycle-time--column-sum rows 4)
+        ""
+        (dm-org-cycle-time--column-sum rows 6)
+        (org-duration-from-minutes (car estimate-stats))))
 
 (defun dm-org-cycle-time-table ()
   "Return the cycle-time table for the current Org buffer."
@@ -129,15 +163,18 @@ Count includes FROM and excludes TO.  Reversed dates give a negative count."
                               (dm-org-cycle-time--milestones end))))
                  (when (or started reviewed approved done)
                    (push (dm-org-cycle-time--row
-                          ticket started reviewed approved done)
+                          ticket started reviewed approved done
+                          (org-entry-get (point) "EFFORT"))
                          rows)))))))))
     (let ((data (nreverse rows)))
-      (append '(("Ticket" "Started" "WIP" "In review" "PR" "Approved" "To done" "Done"
-                  "Total")
+      (append '(("Ticket" "Started" "WIP" "PR" "To done" "Done" "Total" "Estimate")
                 hline)
               data
               (when data
-                (list 'hline (dm-org-cycle-time--average-row data)))))))
+                (let ((estimate-stats (dm-org-cycle-time--estimate-stats data)))
+                  (list 'hline
+                        (dm-org-cycle-time--average-row data estimate-stats)
+                        (dm-org-cycle-time--sum-row data estimate-stats))))))))
 
 ;;;###autoload
 (defun org-dblock-write:cycle-time (_params)
