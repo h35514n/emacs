@@ -145,6 +145,8 @@
 (ert-deftest dm-org-capture-duration-validates ()
   (should (equal (dm-org-capture--duration "2h") "2:00"))
   (should (equal (dm-org-capture--duration "1:30") "1:30"))
+  (should (equal (dm-org-capture--duration "2") "2:00"))
+  (should (equal (dm-org-capture--duration "1.5") "1:30"))
   (should-not (dm-org-capture--duration " "))
   (should-error (dm-org-capture--duration "soon") :type 'user-error))
 

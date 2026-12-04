@@ -182,10 +182,13 @@ Signal a `user-error' when INPUT is not a ticket key."
 
 (defun dm-org-capture--duration (input)
   "Return INPUT as an H:MM duration, or nil when INPUT is blank.
-Signal a `user-error' when INPUT is not an Org duration."
+A bare number, such as 2 or 1.5, is a number of hours. Signal a
+`user-error' when INPUT is not an Org duration."
   (let ((value (string-trim input)))
     (unless (string-empty-p value)
       (require 'org-duration)
+      (when (string-match-p "\\`[0-9]*\\.?[0-9]+\\'" value)
+        (setq value (concat value "h")))
       (let ((minutes (ignore-errors (org-duration-to-minutes value))))
         (unless minutes
           (user-error "Not a duration: %s" input))
@@ -228,9 +231,10 @@ Prompt for the key, title, estimates, AI mode, and the ticket it fixes."
     (when (dm-org-capture--ticket-exists-p key)
       (user-error "Worklog already has %s" key))
     (let* ((title (read-string (format "%s title: " key)))
-           (effort (dm-org-capture--read-duration "Effort (H:MM, blank to skip): "))
+           (effort (dm-org-capture--read-duration
+                    "Effort (hours or H:MM, blank to skip): "))
            (no-ai (dm-org-capture--read-duration
-                   "No-AI effort (H:MM, blank to skip): "))
+                   "No-AI effort (hours or H:MM, blank to skip): "))
            (mode (completing-read
                   "AI mode: " dm-org-capture-ticket-ai-modes nil t nil nil
                   (car dm-org-capture-ticket-ai-modes)))
