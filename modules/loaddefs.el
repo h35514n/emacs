@@ -521,7 +521,6 @@ Every list is followed by a blank line.  ABBREVS is an alist of
 (fn PARAMS)")
 (register-definition-prefixes "dm-org-cycle-time" '("dm-org-cycle-time-"))
 
-
 
 ;;; Generated autoloads from dm-org-morning-agenda.el
 

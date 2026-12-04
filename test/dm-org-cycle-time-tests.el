@@ -175,7 +175,7 @@
             "#+BEGIN: cycle-time\n#+END:\n")
     (delay-mode-hooks (org-mode))
     (org-update-all-dblocks)
-    (should (string-match-p "| Ticket +| Started +| To review (d) +| Review (d) +| After approval (d) +| Done +| Total (d) +|"
+    (should (string-match-p "| Ticket +| Started +| WIP +| REV +| WAIT +| Done +| Total +|"
                             (buffer-string)))
     (should (string-match-p "| API-4 +| 11/02 +| +3 | +2 | - +| - +| - +|"
                             (buffer-string)))

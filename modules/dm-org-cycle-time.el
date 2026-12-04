@@ -153,8 +153,8 @@ Count includes FROM and excludes TO.  Reversed dates give a negative count."
                           (and (equal (org-get-todo-state) "DONE") logged-done))
                          rows)))))))))
     (let ((data (nreverse rows)))
-      (append '(("Ticket" "Started" "To review (d)" "Review (d)"
-                "After approval (d)" "Done" "Total (d)")
+      (append '(("Ticket" "Started" "WIP" "REV"
+                "WAIT" "Done" "Total")
                 hline)
               data
               (when data
