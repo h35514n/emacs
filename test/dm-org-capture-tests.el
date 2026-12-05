@@ -53,14 +53,21 @@
 
 (ert-deftest dm-org-capture-standup-tomorrow-template ()
   (let* ((org-directory (make-temp-file "standup" t))
-         (org-overriding-default-time (encode-time 0 0 12 14 11 2026)))
+         (org-overriding-default-time (encode-time 0 0 12 16 11 2026)))
     (unwind-protect
         (progn
           (with-temp-file (expand-file-name "STANDUP.org" org-directory)
             (insert "*** 2026-11-13 Friday\n*Today*:\n- a\n- b\n"
                     "*Blocked / Waiting*:\n- waiting\n"))
+          (with-temp-file (expand-file-name "WORKLOG.org" org-directory)
+            (insert "* Activities\n** Meetings\n*** Standup\n:LOGBOOK:\n"
+                    "CLOCK: [2026-11-13 Fri 09:00]--[2026-11-13 Fri 09:15]\n"
+                    ":END:\n** Admin\n*** Access requests\n:LOGBOOK:\n"
+                    "CLOCK: [2026-11-13 Fri 10:00]--[2026-11-13 Fri 10:15]\n"
+                    ":END:\n"))
           (should (equal (dm-org-capture--standup)
-                         (concat "*Friday*:\n- a\n- b\n*Today*:\n- %?\n"
+                         (concat "*Friday*:\n- a\n- b\n- Standup\n"
+                                 "- Access requests\n*Today*:\n- %?\n"
                                  "*Blocked / Waiting*:\n- waiting\n"))))
       (delete-directory org-directory t))))
 
@@ -211,6 +218,11 @@ CLOCK: [2026-12-03 Thu 11:00]--[2026-12-03 Thu 11:30] =>  0:30
 :LOGBOOK:
 CLOCK: [2026-12-04 Fri 09:00]--[2026-12-04 Fri 10:00] =>  1:00
 :END:
+** Admin
+*** Access requests
+:LOGBOOK:
+CLOCK: [2026-12-03 Thu 12:00]--[2026-12-03 Thu 12:15] =>  0:15
+:END:
 "
   "Worklog with clocks on tickets and activities.")
 
@@ -232,10 +244,13 @@ FILES is an alist of (NAME . CONTENTS)."
       `(("WORKLOG.org" . ,dm-org-capture-tests--worklog))
     (should (equal (dm-org-capture--standup-clocked "2026-12-03" "2026-12-04")
                    '(("API-1" . "- [[jira:API-1][API-1]] Thing")
-                     ("Review PR 9" . "- Review PR 9"))))
-    (let ((dm-org-capture-standup-clock-exclude nil))
-      (should (assoc "Standup" (dm-org-capture--standup-clocked
-                                "2026-12-03" "2026-12-04"))))))
+                     ("Standup" . "- Standup")
+                     ("Review PR 9" . "- Review PR 9")
+                     ("Access requests" . "- Access requests"))))
+    (let ((dm-org-capture-standup-clock-exclude '("Meetings" "Admin")))
+      (should (equal (dm-org-capture--standup-clocked "2026-12-03" "2026-12-04")
+                     '(("API-1" . "- [[jira:API-1][API-1]] Thing")
+                       ("Review PR 9" . "- Review PR 9")))))))
 
 (ert-deftest dm-org-capture-standup-adds-clocked-items ()
   (dm-org-capture-tests--with-org-files
@@ -246,7 +261,8 @@ FILES is an alist of (NAME . CONTENTS)."
     (let ((org-overriding-default-time (encode-time 0 0 12 4 12 2026)))
       (should (equal (dm-org-capture--standup)
                      (concat "*Thursday*:\n- [[jira:API-1][API-1]] planned\n"
-                             "- Review PR 9\n*Today*:\n- %?\n"
+                             "- Standup\n- Review PR 9\n- Access requests\n"
+                             "*Today*:\n- %?\n"
                              "*Blocked / Waiting*:\n- \n"))))))
 
 (ert-deftest dm-org-capture-standup-clocked-without-previous-entry ()
@@ -255,7 +271,8 @@ FILES is an alist of (NAME . CONTENTS)."
       `(("WORKLOG.org" . ,dm-org-capture-tests--worklog))
     (let ((org-overriding-default-time (encode-time 0 0 12 4 12 2026)))
       (should (string-prefix-p
-               "*Yesterday*:\n- [[jira:API-1][API-1]] Thing\n- Review PR 9\n"
+               (concat "*Yesterday*:\n- [[jira:API-1][API-1]] Thing\n"
+                       "- Standup\n- Review PR 9\n- Access requests\n")
                (dm-org-capture--standup))))))
 
 (provide 'dm-org-capture-tests)

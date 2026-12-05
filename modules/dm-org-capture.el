@@ -304,9 +304,10 @@ day has any items."
   "Return the `*Blocked / Waiting*:' items from the latest day before TODAY."
   (dm-org-capture--standup-previous-items text today "Blocked / Waiting"))
 
-(defcustom dm-org-capture-standup-clock-exclude '("Meetings" "Admin")
+(defcustom dm-org-capture-standup-clock-exclude nil
   "Worklog activity categories that the standup leaves out.
-Each is the name of a heading directly under the worklog's Activities."
+Each is the name of a heading directly under the worklog's Activities.
+When nil, include clocks from every activity category."
   :type '(repeat string)
   :group 'org-capture)
 
