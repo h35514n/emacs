@@ -563,6 +563,13 @@ Activities category, chosen next, and the clock starts there." t)
 (autoload 'dm-org-clock-toggle "dm-org-clock"
 "Clock out if a clock is running, else resume the last clocked task.
 With no live clock history, choose a task with `dm-org-clock-in-select'." t)
+(autoload 'dm-org-clock-clocktable-write "dm-org-clock"
+"Write a clock table as `org-clocktable-write-default' does, without link markup.
+Unless PARAMS sets :link, replace each link in a headline with its
+description.  Org then clips the text that you see, not the link target.
+IPOS and TABLES are as for `org-clocktable-write-default'.
+
+(fn IPOS TABLES PARAMS)")
 (register-definition-prefixes "dm-org-clock" '("dm-org-clock-"))
 
 

@@ -206,5 +206,24 @@ With no live clock history, choose a task with `dm-org-clock-in-select'."
     (dm-org-clock--save (marker-buffer org-clock-marker)))
    (t (dm-org-clock-in-select))))
 
+;;;###autoload
+(defun dm-org-clock-clocktable-write (ipos tables params)
+  "Write a clock table as `org-clocktable-write-default' does, without link markup.
+Unless PARAMS sets :link, replace each link in a headline with its
+description.  Org then clips the text that you see, not the link target.
+IPOS and TABLES are as for `org-clocktable-write-default'."
+  (org-clocktable-write-default
+   ipos
+   (if (plist-get params :link)
+       tables
+     (mapcar (pcase-lambda (`(,file ,time ,entries))
+               (list file time
+                     (mapcar (pcase-lambda (`(,level ,headline . ,rest))
+                               `(,level ,(org-link-display-format headline)
+                                        ,@rest))
+                             entries)))
+             tables))
+   params))
+
 (provide 'dm-org-clock)
 ;;; dm-org-clock.el ends here

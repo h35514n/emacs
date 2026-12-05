@@ -77,6 +77,8 @@ Other states, such as IN_REVIEW or APPROVED, are left alone."
   (org-clock-idle-time 15)
   (org-clock-out-remove-zero-time-clocks t)
   (org-clock-report-include-clocking-task t)
+  ;; Show link descriptions, not link markup, in clock table headlines.
+  (org-clock-clocktable-formatter #'dm-org-clock-clocktable-write)
   (org-outline-path-complete-in-steps nil)
   (org-pretty-entities nil)
   (org-priority-highest ?A)

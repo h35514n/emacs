@@ -97,5 +97,21 @@
     (should (org-clocking-p))
     (should (equal org-clock-current-task "Standup"))))
 
+(ert-deftest dm-org-clock-clocktable-shows-link-descriptions ()
+  (with-temp-buffer
+    (insert "#+TODO: TODO WIP | DONE\n* Tickets\n"
+            "** WIP [[https://jira.example/browse/API-9][API-9]]: "
+            "A ticket title that is longer than forty characters\n"
+            ":LOGBOOK:\n"
+            "CLOCK: [2026-12-03 Thu 09:00]--[2026-12-03 Thu 10:00] =>  1:00\n"
+            ":END:\n"
+            "#+BEGIN: clocktable :scope file :maxlevel 2"
+            " :formatter dm-org-clock-clocktable-write\n#+END:\n")
+    (delay-mode-hooks (org-mode))
+    (org-update-all-dblocks)
+    (should (string-match-p "| \\\\_  API-9: A ticket title that is longer\\.\\.\\. "
+                            (buffer-string)))
+    (should-not (string-match-p "| \\\\_  \\[\\[" (buffer-string)))))
+
 (provide 'dm-org-clock-tests)
 ;;; dm-org-clock-tests.el ends here
