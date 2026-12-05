@@ -123,7 +123,7 @@
             (should (string-match-p
                      (concat "- a\n\\*\\*\\* Weekly review\n"
                              "#\\+BEGIN: weekly-review :week 2026-W49\n"
-                             "- Completed: 1 (API-1)\n\\(?:- .*\n\\)*#\\+END:\n"
+                             "- Completed: 1\n\\(?:- .*\n\\)*#\\+END:\n"
                              "#\\+BEGIN: clocktable .*:block 2026-W49.*\n"
                              "\\(?:.*\n\\)*?#\\+END:\n"
                              "- Notes: quiet week\n\\*\\* 2026-W50")

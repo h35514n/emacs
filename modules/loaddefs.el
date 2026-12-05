@@ -529,7 +529,8 @@ Every list is followed by a blank line.  ABBREVS is an alist of
 (autoload 'org-dblock-write:weekly-review "dm-org-cycle-time"
 "Write the measures for a `#+BEGIN: weekly-review' dynamic block.
 PARAMS takes :week, an ISO week such as 2026-W49, and :file, the worklog
-relative to the current file, which defaults to WORKLOG.org.
+relative to the current file, which defaults to WORKLOG.org.  With
+:details t, each line also lists the tickets behind it.
 
 (fn PARAMS)")
 (register-definition-prefixes "dm-org-cycle-time" '("dm-org-cycle-time-"))

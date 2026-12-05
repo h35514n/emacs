@@ -461,48 +461,60 @@ The result is a plist:
           :rework (nreverse rework)
           :defects (nreverse defects))))
 
-(defun dm-org-cycle-time--days-summary (pairs)
-  "Describe (TICKET . WEEKDAYS) PAIRS by median, count, and ticket."
+(defun dm-org-cycle-time--days-summary (pairs &optional details)
+  "Describe (TICKET . WEEKDAYS) PAIRS by median and count.
+With DETAILS, also list each ticket and its weekdays."
   (if (null pairs)
       "none"
-    (format "median %.1f weekdays, N=%d (%s)"
-            (float (dm-org-cycle-time--median (mapcar #'cdr pairs)))
-            (length pairs)
-            (mapconcat (lambda (pair) (format "%s %d" (car pair) (cdr pair)))
-                       pairs ", "))))
+    (concat (format "median %.1f weekdays, N=%d"
+                    (float (dm-org-cycle-time--median (mapcar #'cdr pairs)))
+                    (length pairs))
+            (when details
+              (format " (%s)"
+                      (mapconcat (lambda (pair)
+                                   (format "%s %d" (car pair) (cdr pair)))
+                                 pairs ", "))))))
 
-(defun dm-org-cycle-time--count-summary (items)
-  "Describe ITEMS, a list of strings, by count and value."
-  (if items
-      (format "%d (%s)" (length items) (string-join items ", "))
-    "none"))
+(defun dm-org-cycle-time--count-summary (items &optional details)
+  "Describe ITEMS, a list of strings, by count.
+With DETAILS, also list the items."
+  (cond ((null items) "none")
+        (details (format "%d (%s)" (length items) (string-join items ", ")))
+        (t (number-to-string (length items)))))
 
-(defun dm-org-cycle-time-weekly-review-lines (review)
-  "Return the weekly REVIEW plist as Org list lines."
+(defun dm-org-cycle-time-weekly-review-lines (review &optional details)
+  "Return the weekly REVIEW plist as Org list lines.
+With DETAILS, each line also lists the tickets behind it."
   (list
    (concat "- Completed: "
-           (dm-org-cycle-time--count-summary (plist-get review :completed)))
+           (dm-org-cycle-time--count-summary (plist-get review :completed)
+                                             details))
    (concat "- In review: "
-           (dm-org-cycle-time--days-summary (plist-get review :in-review)))
+           (dm-org-cycle-time--days-summary (plist-get review :in-review)
+                                            details))
    (concat "- After approval: "
-           (dm-org-cycle-time--days-summary (plist-get review :after-approval)))
+           (dm-org-cycle-time--days-summary (plist-get review :after-approval)
+                                            details))
    (concat "- Rework: "
            (dm-org-cycle-time--count-summary
             (mapcar (pcase-lambda (`(,ticket ,from ,to ,date))
                       (format "%s %s→%s %s" ticket from to
                               (dm-org-cycle-time--short-date date)))
-                    (plist-get review :rework))))
+                    (plist-get review :rework))
+            details))
    (concat "- Defects: "
            (dm-org-cycle-time--count-summary
             (mapcar (pcase-lambda (`(,ticket . ,parent))
                       (format "%s of %s" ticket parent))
-                    (plist-get review :defects))))))
+                    (plist-get review :defects))
+            details))))
 
 ;;;###autoload
 (defun org-dblock-write:weekly-review (params)
   "Write the measures for a `#+BEGIN: weekly-review' dynamic block.
 PARAMS takes :week, an ISO week such as 2026-W49, and :file, the worklog
-relative to the current file, which defaults to WORKLOG.org."
+relative to the current file, which defaults to WORKLOG.org.  With
+:details t, each line also lists the tickets behind it."
   (let* ((week (or (plist-get params :week)
                    (user-error "The weekly-review block needs :week")))
          (file (expand-file-name
@@ -511,7 +523,8 @@ relative to the current file, which defaults to WORKLOG.org."
                     (dm-org-cycle-time--review-entries))))
     (insert (string-join
              (dm-org-cycle-time-weekly-review-lines
-              (dm-org-cycle-time-weekly-review (format "%s" week) entries))
+              (dm-org-cycle-time-weekly-review (format "%s" week) entries)
+              (plist-get params :details))
              "\n"))))
 
 (defun dm-org-cycle-time--update-on-save ()

@@ -412,10 +412,14 @@ CLOCK: [2026-12-03 Thu 10:00]--[2026-12-03 Thu 11:00] =>  1:00
           (with-temp-file (expand-file-name "WORKLOG.org" dir)
             (insert dm-org-cycle-time-tests--review-fixture))
           (with-temp-buffer
-            (insert "#+BEGIN: weekly-review :week 2026-W49\n#+END:\n")
+            (insert "#+BEGIN: weekly-review :week 2026-W49\n#+END:\n"
+                    "#+BEGIN: weekly-review :week 2026-W49 :details t\n#+END:\n")
             (delay-mode-hooks (org-mode))
-            (goto-char (point-min))
-            (org-update-dblock)
+            (org-update-all-dblocks)
+            (should (string-match-p "^- Completed: 1$" (buffer-string)))
+            (should (string-match-p "^- In review: median [0-9.]+ weekdays, N=1$"
+                                    (buffer-string)))
+            (should (string-match-p "^- Rework: 1$" (buffer-string)))
             (should (string-match-p "^- Completed: 1 (API-1)$" (buffer-string)))
             (should (string-match-p "^- Rework: 1 (API-2 IN_REVIEW→WIP 12/02)$"
                                     (buffer-string)))
