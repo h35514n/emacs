@@ -591,10 +591,24 @@ MODE is an optional major mode for the REPL buffer."
              exunit-verify-all
              exunit-verify-single))
 
+(defun dm-rspec-project-root (orig &optional directory)
+  "Prefer the project root over a nested gem's root in `rspec-project-root'.
+ORIG stops at the nearest Gemfile, which in a Rails app with engines
+\(e.g. vets-api `modules/*') is the engine, not the app.  Use the
+`project.el' root instead when it looks like a Ruby project root."
+  (let* ((default-directory (or directory default-directory))
+         (project (project-current))
+         (root (and project (expand-file-name (project-root project)))))
+    (if (and root (rspec-project-root-directory-p root))
+        root
+      (funcall orig directory))))
+
 (use-package rspec-mode
   :commands (rspec-verify
              rspec-verify-single
-             rspec-verify-all))
+             rspec-verify-all)
+  :config
+  (advice-add 'rspec-project-root :around #'dm-rspec-project-root))
 
 (use-package inf-ruby
   :commands (inf-ruby
