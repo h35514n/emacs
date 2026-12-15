@@ -555,7 +555,19 @@ If PULL-WARNING is non-nil, display it in the echo area after rendering.
 (autoload 'dm-org-clock-in-select "dm-org-clock"
 "Clock in on a worklog ticket or activity chosen by completion.
 Input that matches no candidate becomes a new heading under an
-Activities category, chosen next, and the clock starts there." t)
+Activities category, chosen next, and the clock starts there.
+
+When the chosen heading has a `:CLOCK_SUBHEADING: t' property (not
+inherited), prompt with completion for a subheading beneath it:
+choosing an existing direct child clocks into that child, entering
+a new title creates it as the last child and clocks in there, and
+empty input clocks into the parent directly.  New subheadings
+created beneath `* Tickets' get a TODO keyword so they remain
+selectable and transition to WIP on clock-in.
+
+When the target heading has (or inherits) a `:CLOCK_NOTE: t'
+property, prompt in the minibuffer for an optional one-line note
+and insert it beneath the new `CLOCK:' line." t)
 (autoload 'dm-org-clock-in-here "dm-org-clock"
 "Clock in on the agenda item or Org heading at point." t)
 (autoload 'dm-org-clock-out "dm-org-clock"
