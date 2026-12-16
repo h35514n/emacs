@@ -252,11 +252,10 @@ VALUE is the value Org would otherwise display."
   (org-agenda-start-day "-1d")
   (org-agenda-start-on-weekday nil)
   (org-agenda-start-with-log-mode t)
-  (org-agenda-use-time-grid nil)
-  (org-agenda-time-grid '((daily today require-timed)
-                          (800 1000 1200 1400 1600 1800 2000)
-                          ""
-                          ""))
+  (org-agenda-use-time-grid t)
+  (org-agenda-time-grid '((today require-timed) nil "" ""))
+  (org-agenda-show-current-time-in-grid t)
+  (org-agenda-current-time-string "← now ─────────────────────")
   (org-agenda-time-leading-zero t)
   (org-agenda-view-columns-initially nil)
   (org-agenda-window-setup 'only-window)
@@ -270,6 +269,8 @@ VALUE is the value Org would otherwise display."
                               (tags   . "  %-12:c")
                               (search . "  %-12:c")))
   :config
+  (set-face-attribute 'org-agenda-current-time nil :inherit 'shadow)
+
   ;; add bulk effort commands to org-agenda-bulk functions
   (add-to-list 'org-agenda-bulk-custom-functions
                '(?e dm-org-agenda-set-effort dm-org-agenda-read-effort))
