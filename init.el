@@ -40,6 +40,7 @@
 (require 'dm-org-repeat-days)
 (require 'dm-org-markdown)
 (require 'dm-org-agenda-capacity)
+(require 'dm-org-agenda-time)
 (require 'dm-org-persist)
 (require 'dm-org-agenda-persist)
 (require 'dm-org-file-persist)

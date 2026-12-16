@@ -584,6 +584,12 @@ IPOS and TABLES are as for `org-clocktable-write-default'.
 (fn IPOS TABLES PARAMS)")
 (register-definition-prefixes "dm-org-clock" '("dm-org-clock-"))
 
+
+
+;;; Generated autoloads from dm-org-agenda-time.el
+
+(register-definition-prefixes "dm-org-agenda-time" '("dm-org-agenda-time-"))
+
 
 ;;; End of scraped data
 
