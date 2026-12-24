@@ -93,6 +93,7 @@
           org
           vertico
           which-key
+          xref
           xwidget
           )
           ;; -- rejected --
