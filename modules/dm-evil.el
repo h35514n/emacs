@@ -43,6 +43,8 @@
     (kbd "]e")  #'flymake-goto-next-error
     (kbd "[h")  #'diff-hl-show-hunk-previous
     (kbd "]h")  #'diff-hl-show-hunk-next
+    (kbd "[q")  #'previous-error
+    (kbd "]q")  #'next-error
     (kbd "[t")  #'tab-bar-switch-to-prev-tab
     (kbd "]t")  #'tab-bar-switch-to-next-tab)
   (evil-define-key 'normal emacs-lisp-mode-map
